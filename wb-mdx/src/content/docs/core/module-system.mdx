@@ -46,6 +46,12 @@ class MyCustomModule implements WinterModule {
 
 ### Attributes that need your module (2.4+)
 
+An attribute is a label in your code, such as `#[Secured]`. A label only works
+when someone reads it. If the module that reads it is switched off, the label
+is silently ignored, which is dangerous for a label like `#[Secured]`. So a
+module can say "this label belongs to me": if the module is not enabled, the
+application refuses to start instead of quietly ignoring the label.
+
 A module that ships its own attributes can mark them so they are never ignored silently:
 
 - `dev\winterframework\stereotype\RequiresModuleStereoType`: `public static function requiredModule(): string` returns your module class. When an application class or method carries the attribute and that module is not an enabled entry of `modules:`, startup fails naming the attribute, the method and the module (`WINTER-ATTR-0092`). Without this, the attribute would do nothing, because a module's namespace is only scanned when the module is enabled.

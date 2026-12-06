@@ -26,7 +26,7 @@ Match your use case to a library and package.
 | Full-text search and analytics | [OpenSearch](/winter-boot/modules/opensearch) | `suvera/winter-modules` |
 | Background task orchestration across nodes | [DTCE](/winter-boot/modules/dtce) | `suvera/winter-modules` |
 | Service discovery (Consul or Netflix Eureka) | [Eureka](/winter-boot/modules/eureka) | `suvera/winter-eureka` |
-| Application security policies | [Security](/winter-boot/modules/security) (planned) | `suvera/winter-modules` |
+| Who may call your API and what they may do (JWT login, path rules, `#[Secured]`) | [Security](/winter-boot/modules/security) | `suvera/winter-modules` |
 
 ## Grouped by domain
 
@@ -77,7 +77,7 @@ Libraries where the framework launches and manages the server process as part of
 ### Planned
 
 <CardGrid>
-  <LinkCard title="Security" href="/winter-boot/modules/security" description="Reserved for the upcoming security module. Not yet released; see the page for interim guidance." />
+  <LinkCard title="Security" href="/winter-boot/modules/security" description="Checks who is calling (bearer JWTs from your identity provider) and what they may do: path rules and #[Secured], #[PreAuthorize], #[PermitAll], #[DenyAll]." />
 </CardGrid>
 
 ## Installation

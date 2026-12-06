@@ -226,6 +226,11 @@ You can create your own AOP attributes using two components: an **attribute clas
      interceptor needs to hold per-bean state.
    </Aside>
 
+   The attribute class is never a bean, so its constructor may require
+   arguments (`public function __construct(public string $name)`). Before 2.4
+   a required constructor argument failed startup with "without default value,
+   so cannot instantiate this class".
+
 
 
 1. **Create the interceptor class**

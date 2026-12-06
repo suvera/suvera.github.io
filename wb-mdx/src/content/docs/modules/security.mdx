@@ -1,24 +1,366 @@
 ---
-title: "Winter Security: Planned Application Security Module"
+title: "Winter Security: Login Checks and Access Rules for Your API"
 sidebar:
   label: "Security"
-description: "Winter Security is a planned module that does not ship code yet — and how to secure a Winter Boot application today with interceptors, AOP, and sessions."
+description: "Winter Security checks who is calling your Winter Boot API (bearer JWTs from your identity provider) and decides what they may do, with path rules and the #[Secured], #[PreAuthorize], #[PermitAll] and #[DenyAll] attributes."
 ---
 
 import { Aside } from '@astrojs/starlight/components';
 
-Winter Security is a planned module. The name is reserved in the `suvera/winter-modules` package, but no code ships yet.
+## What is this, in plain words?
+
+Think of your application as a building with many rooms. Some rooms are open
+to everybody, like the lobby. Some are for staff only. A few are for the
+manager alone.
+
+Two questions have to be answered for every visitor:
+
+1. **Who are you?** This is called **authentication**. In a building you show
+   your badge at the door.
+2. **May you go into this room?** This is called **authorization**. The badge
+   says "staff", so you may enter the staff room but not the manager's office.
+
+Winter Security answers both questions for every request that reaches your
+application.
+
+- **The badge is a token.** People do not type a password into your API on
+  every call. They log in once at a separate login service, called an
+  **identity provider** (for example Keycloak, Auth0, Okta or Microsoft Entra
+  ID). The identity provider gives them a **token**: a short piece of text that
+  says who they are and what they are allowed to do. The caller sends it with
+  every request in a header: `Authorization: Bearer <token>`. The token format
+  is called **JWT** (JSON Web Token).
+- **The token cannot be faked.** The identity provider signs every token with a
+  secret key. It publishes the matching public keys at a web address (a
+  **JWKS**, "JSON Web Key Set"). Winter Security downloads those public keys
+  and checks the signature, the expiry time, who issued the token and whom it
+  is for. A changed or expired token is refused.
+- **The rules say who may enter which room.** You write them in two places:
+  - in a configuration file, by URL ("everything under `/admin` needs the
+    `admin` role"), and
+  - next to your code, with attributes such as `#[Secured(roles: ['staff'])]`
+    on a controller or service method.
+
+  When both exist, **both** must say yes.
+
+What a caller sees:
+
+| Situation | Answer |
+|---|---|
+| No token, or a bad or expired token | `401 Unauthorized`: "show me a valid badge" |
+| Valid token, but not allowed in this room | `403 Forbidden`: "your badge does not open this door" |
+| Allowed | The request runs normally |
+| The identity provider cannot be reached and no keys are cached yet | `503 Service Unavailable` with `Retry-After: 5`: "try again in a moment" |
+
+### Words used on this page
+
+| Word | Meaning |
+|---|---|
+| **Principal** | The caller, once the token is checked: a name plus their roles, scopes and other details. |
+| **Role** | A job title in the token, such as `admin` or `support`. |
+| **Scope** | A permission the user granted to an app, such as `reports.read`. |
+| **Authority** | A fine-grained permission string, such as `orders:refund`. |
+| **Claim** | One field inside the token, such as `sub` (the user id) or `exp` (the expiry time). |
+| **Issuer** | The identity provider that created the token, written as a URL. |
+| **Audience** | Which application the token was made for. A token for another app is refused. |
+| **Anonymous** | A caller with no token. |
+
+## Setup
+
+Install the package and the JWT library:
+
+```bash
+composer require suvera/winter-modules firebase/php-jwt:^7.2
+```
+
+Enable the module in `application.yml`. List it **first**, so its check runs
+before any other interceptor:
+
+```yaml title="application.yml"
+modules:
+    - module: 'dev\winterframework\security\SecurityModule'
+      enabled: true
+      configFile: security-config.yml
+```
+
+The smallest useful configuration names your identity provider:
+
+```yaml title="security-config.yml"
+security:
+    jwt:
+        issuers:
+            - issuer: 'https://idp.example.com/realms/main'
+              jwksUri: 'https://idp.example.com/realms/main/protocol/openid-connect/certs'
+              audiences: [ orders-api ]
+              rolesClaim: realm_access.roles
+```
+
+With only this, **every route needs a valid token**: `defaultAccess` is
+`authenticated` unless you change it.
 
 <Aside type="caution">
-  Do not add a security module to `modules:` in `application.yml` — there is no module class to load yet.
+  Winter Security needs Winter Boot 2.4 or newer. A key it does not know, or a
+  feature that is not in this release, stops the application at startup with
+  `WINTER-SEC-0011`. A typo can never silently switch security off.
 </Aside>
 
-Watch the [winter-security directory](https://github.com/suvera/winter-modules/tree/master/winter-security) on GitHub for updates. This page will document configuration and usage once the module is released.
+## Protecting URLs with rules
 
-## Securing an application today
+Rules are checked from top to bottom, and the **first rule whose pattern
+matches** the path decides. A path that no rule matches gets `defaultAccess`.
 
-Until then, handle security in your own code:
+```yaml title="security-config.yml"
+security:
+    web:
+        defaultAccess: authenticated   # authenticated | permitAll | denyAll
+        rules:
+            - pattern: '^/actuator/health$'
+              access: permitAll         # open to everybody
+            - pattern: '^/admin(/|$)'
+              roles: [ admin ]          # needs the admin role
+            - pattern: '^/reports(/|$)'
+              methods: [ GET ]          # only for GET requests
+              scopes: [ reports.read ]
+            - pattern: '^/internal(/|$)'
+              access: denyAll           # nobody, ever
+```
 
-- Authenticate requests with an [interceptor](/winter-boot/web/interceptors) before they reach the controller.
-- Enforce authorization with a [custom AOP attribute](/winter-boot/core/aop) on controller or service methods — see the [RBAC](/winter-boot/howto/rbac) and [ABAC](/winter-boot/howto/abac) guides for complete examples.
-- Keep logins in [sessions](/winter-boot/core/request-sessions), stored in your database or Redis.
+| Rule key | Meaning |
+|---|---|
+| `pattern` | A regular expression for the path, without the server `context-path`. Start it with `^`; the startup log warns about unanchored patterns. Double slashes (`//admin`) are collapsed before matching, just like routing does. |
+| `methods` | Only these HTTP methods. Empty means all. |
+| `access` | `permitAll` or `denyAll`. Cannot be combined with `roles`/`scopes`/`authorities`. |
+| `roles`, `scopes`, `authorities` | The caller needs **any one** of the listed values; with `all: true`, **every** listed value. |
+
+`interceptorPattern` (default `.*`) limits which paths security looks at.
+Paths outside it are not checked at all.
+
+## Protecting code with attributes
+
+Put an attribute on a controller method, a whole `#[RestController]` class, or
+a method of a `#[Service]` or `#[Component]` bean.
+
+```php
+use dev\winterframework\security\core\Principal;
+use dev\winterframework\security\stereotype\DenyAll;
+use dev\winterframework\security\stereotype\PermitAll;
+use dev\winterframework\security\stereotype\PreAuthorize;
+use dev\winterframework\security\stereotype\Secured;
+
+#[RestController]
+#[Secured(roles: ['staff'])]              // every route here needs "staff"...
+class OrderController {
+
+    #[GetMapping(path: '/orders/{id}')]
+    #[Secured(roles: ['customer', 'support'])]   // ...except where a method says otherwise
+    public function get(#[PathVariable] int $id, Principal $principal): array { ... }
+
+    #[GetMapping(path: '/public/stats')]
+    #[PermitAll]                          // open to everybody, even without a token
+    public function stats(?Principal $principal): array { ... }
+
+    #[PostMapping(path: '/orders/{id}/cancel')]
+    #[PreAuthorize("hasRole('admin') or #{order.getOwnerId()} == principal.name")]
+    public function cancel(#[RequestBody] Order $order): array { ... }
+
+    #[GetMapping(path: '/legacy')]
+    #[DenyAll]                            // nobody
+    public function legacy(): array { ... }
+}
+```
+
+| Attribute | Meaning |
+|---|---|
+| `#[Secured(roles, scopes, authorities, all)]` | Same as a rule: any one of the values, or every one with `all: true`. |
+| `#[PermitAll]` | Anybody, also without a token. |
+| `#[DenyAll]` | Nobody. |
+| `#[PreAuthorize("...")]` | A small expression, explained below. |
+
+How the layers combine:
+
+- A **method** attribute replaces the **class** attribute.
+- A **rule** and an **attribute** must both allow the call. `#[PermitAll]`
+  cannot open a URL that a rule protects. It only skips `defaultAccess`.
+- When a rule and an attribute disagree, the startup log warns you, for example
+  `rule #2 (require) overrides #[PermitAll] on GET /admin/x`.
+
+### `#[PreAuthorize]` expressions
+
+An expression reads almost like a sentence: `hasRole('admin') or
+#{order.getOwnerId()} == principal.name` means "an admin, or the owner of this
+order".
+
+| Part | Example |
+|---|---|
+| Checks | `isAuthenticated()`, `isAnonymous()`, `permitAll()`, `denyAll()`, `hasRole('a')`, `hasAnyRole('a','b')`, `hasAllRoles('a','b')`, `hasScope('s')`, `hasAnyScope(...)`, `hasAuthority('x')`, `hasAnyAuthority(...)`, `hasPermission(#{doc}, 'documents:share')` |
+| The caller | `principal.name`, `principal.tenant`, `principal.claim('dept.id')` |
+| Method arguments | `#{order}`, `#{order.getOwnerId()}`; only parameters of the method, and only getter calls |
+| Words and values | `and`, `or`, `not`, `( )`, `==`, `!=`, `in ['a', 'b']`, `'text'`, numbers, `true`, `false`, `null` |
+
+- Expressions are checked when the application starts. A mistake stops startup
+  with `WINTER-SEC-0010`.
+- They are never PHP code. Anything else, such as `$x`, `;` or an unknown
+  function, is refused.
+- An anonymous caller never matches a `principal.*` comparison.
+- If evaluation fails, for example because a getter throws, the answer is "no".
+- On a class, an expression may not use method arguments.
+- `principal` and `target` are reserved names and cannot be parameter names.
+
+`hasPermission(target, permission)` asks your own `PermissionEvaluator` bean.
+Register it with `#[Bean]`, or name the class `...Impl`. Without one,
+`hasPermission` is always "no", and the startup log warns.
+
+### Where attributes are not allowed
+
+The application refuses to start (`WINTER-SEC-0012`) when an attribute could
+not be enforced:
+
+- on a private, static or final method;
+- at class level on anything but a `#[RestController]`;
+- on a WebSocket handler (protect its handshake path with a rule instead);
+- `#[PermitAll]` or `#[DenyAll]` together with another security attribute.
+
+## Knowing who is calling
+
+Add a `Principal` parameter to a controller method or an MCP tool. It is filled
+in for you and is not part of the tool's input. A `?Principal` parameter is
+`null` for anonymous callers. A plain `Principal` parameter on an open route
+answers 401 when there is no caller. `SecurityContext` works the same way.
+
+Anywhere else, autowire the holder:
+
+```php
+#[Autowired]
+private SecurityContextHolder $security;
+
+$name = $this->security->getPrincipal()?->getName();
+$user = $this->security->requirePrincipal();   // 401 when anonymous
+```
+
+Background jobs and consumers have no request and no token. Run their work as a
+named system user:
+
+```php
+$this->security->runAs(SystemPrincipal::named('nightly-export', ['ops']), function () {
+    $this->orders->exportAll();   // #[Secured(roles: ['ops'])] allows this
+});
+```
+
+The caller is kept per request and per coroutine. Two requests handled at the
+same time never see each other's caller.
+
+## AI agents (MCP tools)
+
+The [MCP endpoint](/winter-boot/web/mcp) is protected like any other path. With
+`security.mcp.filterTools: true` (the default):
+
+- `tools/list` shows a caller only the tools they may use;
+- calling a hidden tool answers "unknown tool".
+
+The tool call itself is always checked again, by the attribute's aspect for
+service tools and by the normal request path for REST tools.
+
+## Identity providers in detail
+
+```yaml title="security-config.yml"
+security:
+    jwt:
+        leewaySeconds: 30          # allowed clock difference, at most 300
+        maxTokenBytes: 8192        # longer tokens are refused
+        issuers:
+            - issuer: 'https://idp.example.com/realms/main'
+              jwksUri: 'https://idp.example.com/realms/main/protocol/openid-connect/certs'
+              # discovery: true    # or find jwksUri via /.well-known/openid-configuration
+              audiences: [ orders-api ]
+              algorithms: [ RS256 ]
+              requiredClaims: [ sub, exp ]
+              principalClaim: sub
+              rolesClaim: realm_access.roles   # dots walk into nested objects
+              scopesClaim: scope               # "a b c" or a list
+              authoritiesClaim: ''
+              tenantClaim: ''
+              jwks:
+                  ttlSeconds: 600              # how long downloaded keys are fresh
+                  maxStaleSeconds: 3600        # how long old keys may serve if the IdP is down
+                  refetchMinIntervalSeconds: 30
+                  maxKeys: 32
+                  maxBytes: 524288
+                  timeoutSeconds: 5
+        sharedSecretIssuers:                   # internal services that share one secret
+            - issuer: 'internal-batch'
+              secret: 'at-least-32-random-bytes-here....'  # keep this file out of source control
+              audiences: [ orders-api ]
+              algorithms: [ HS256 ]
+```
+
+- Keys are downloaded once per worker and shared by all its requests. When many
+  requests arrive at the same moment, only one download happens and the others
+  wait for it.
+- A token signed with a new key (key rotation) triggers one early refetch, at
+  most once per `refetchMinIntervalSeconds`.
+- `jwksUri` must use `https`. Plain `http` is allowed only for `localhost`, and
+  only in the profiles listed in `relaxedProfiles` (default `dev`, `test`).
+
+Accepted signing algorithms:
+
+| Algorithm | Needs |
+|---|---|
+| `RS256`, `RS384`, `RS512` | RSA key of at least 2048 bits |
+| `ES256`, `ES384` | EC key, curve P-256 or P-384 |
+| `PS256` | RSA key and `phpseclib/phpseclib` |
+| `EdDSA` | Ed25519 key and the `sodium` extension |
+| `HS256`, `HS384`, `HS512` | only in `sharedSecretIssuers` |
+
+`none`, `ES512`, `ES256K`, `PS384` and `PS512` are refused at startup.
+`firebase/php-jwt` 7.2 does not offer `PS384` or `PS512`.
+
+## Passwords
+
+If your application stores its own passwords, autowire `PasswordHasher`. It
+uses `argon2id`, or `bcrypt` when PHP lacks argon2.
+
+```php
+$hash = $this->hasher->hash($plain);
+if ($this->hasher->verify($plain, $hash) && $this->hasher->needsRehash($hash)) { ... }
+```
+
+Settings live under `security.password` (`algorithm`, `argon2.memoryCost`,
+`argon2.timeCost`, `argon2.threads`, `bcrypt.cost`).
+
+## Errors and logs
+
+- Responses never contain the token, the rule that failed, or an error code.
+- With [problem details](/winter-boot/web/problem-details) enabled, bodies are
+  `application/problem+json`.
+- `401` responses carry `WWW-Authenticate: Bearer realm="api"`. A bad token adds
+  `error="invalid_token"`. Missing scopes give a `403` with
+  `error="insufficient_scope", scope="..."`.
+
+| Code | Meaning |
+|---|---|
+| `WINTER-SEC-0001` | Authentication required |
+| `WINTER-SEC-0002` | The access token is invalid |
+| `WINTER-SEC-0003` | Access denied |
+| `WINTER-SEC-0005` | Authentication temporarily unavailable (the only code a client may see) |
+| `WINTER-SEC-0006` | A credential was serialized (never allowed) |
+| `WINTER-SEC-0007` | MCP tool call not permitted |
+| `WINTER-SEC-0008` | Insufficient scope |
+| `WINTER-SEC-0009` | Security not initialised yet |
+| `WINTER-SEC-0010` | Invalid `#[PreAuthorize]` expression |
+| `WINTER-SEC-0011` | Invalid security configuration |
+| `WINTER-SEC-0012` | Security attribute where it cannot be enforced |
+| `WINTER-SEC-0014` | Not a principal snapshot |
+| `WINTER-SEC-0015` | `#[PreAuthorize]` expression could not be evaluated |
+
+## Not in this release
+
+Setting any of these stops startup with a clear message:
+
+- token introspection (`security.introspection`);
+- API keys (`security.apiKeys`);
+- login sessions and `unauthorizedHtmlRedirect` (`security.session`);
+- token relay to other services (`security.relay`);
+- WebSocket message security (`security.websocket`).
+
+Until then, see [interceptors](/winter-boot/web/interceptors) and the
+[RBAC](/winter-boot/howto/rbac) guide for hand-written alternatives.

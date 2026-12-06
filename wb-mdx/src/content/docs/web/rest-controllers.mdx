@@ -135,6 +135,12 @@ They live on the request object, so concurrent requests in the same worker never
 
 ### Custom parameter types (2.4+)
 
+Sometimes a controller method needs something that is not in the URL or the
+body, for example "the user who is calling" or "the customer account this
+request belongs to". Instead of looking it up in every method, you teach the
+framework once how to find it. Then you just add a parameter of that type and
+the framework fills it in, the same way it fills in `HttpRequest`.
+
 Besides `HttpRequest` and `ResponseEntity`, an endpoint can take any class-typed parameter without an attribute when a `HandlerArgumentResolver` (namespace `dev\winterframework\core\web`) supplies it. The Security module uses this to inject the caller's `Principal`.
 
 ```php

@@ -294,6 +294,10 @@ if ($request instanceof \dev\winterframework\web\http\InternalHttpRequest) {
 
 When multiple interceptors are registered, they run in **registration order** for `preHandle` and in **reverse registration order** for `postHandle` and `afterCompletion`.
 
+Several interceptors can look at the same request, like guards standing one
+after another at a gate. The order matters: the guard who checks the badge
+must stand before the guard who opens the door.
+
 Interceptors are grouped by pattern, and groups run in the order their pattern was first registered; within a group, interceptors run in registration order. A module registers its interceptors in its `init()`, which runs before your `WebMvcConfigurer`, so a module's interceptor runs before yours (2.4+, pinned by a test). Modules listed earlier under `modules:` run first. The Security module relies on this to authenticate before any app interceptor runs.
 
 <Steps>
@@ -338,9 +342,19 @@ Interceptors are grouped by pattern, and groups run in the order their pattern w
 
 Interceptor patterns are matched against the full request path. With a `server.context-path` (say `/api`), a route answers both with and without the prefix (`/api/orders` and `/orders`), but a pattern like `^\/orders` only matches the second. Write authentication patterns that cover both (`'^(\/api)?\/orders'`), otherwise the prefixed URL skips the interceptor.
 
+The address a browser sends can be written in several ways that lead to the
+same page, for example `/api//orders/7?x=1` and `/orders/7` (when `/api` is the
+context path). The **routing path** is the one cleaned-up form the router
+uses to find the page.
+
 To match the path the route was found by instead, read the **routing path** in `preHandle()` (2.4+): `DispatcherServlet::routingPathOf($request)` returns it without the context path and the query, with repeated slashes collapsed and one leading `/`, so `/api//orders/7?x=1` is `/orders/7`. Percent-encoding is not decoded, as routing does not decode it either. Security rules match this string.
 
 ## Route attributes (2.4+)
+
+An interceptor often needs to know which controller method a request is going
+to, for example to read the security label on that method. The framework
+writes this down on the request, like a note pinned to a parcel, so every
+interceptor can read it.
 
 Before the first interceptor runs, the dispatcher sets these request attributes (constants on `dev\winterframework\core\web\DispatcherServlet`):
 
