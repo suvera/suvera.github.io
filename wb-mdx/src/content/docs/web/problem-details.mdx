@@ -8,17 +8,13 @@ description: "Winter Boot 2.4 can answer errors as RFC 9457 application/problem+
 
 import { Aside } from '@astrojs/starlight/components';
 
-## What is this?
-
 Sometimes a request fails: the page does not exist, the data is wrong, or something broke on the server. Your app then sends back an **error response**, a short note saying what went wrong.
 
 The trouble is that every app writes these notes differently. One says `{"error": "not found"}`, another says `{"msg": "missing", "code": 7}`. Programs that call many apps have to learn each style.
 
 **Problem details is one agreed, standard shape for error notes**, written down as an internet standard ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)). Think of it as a printed form with fixed boxes, like a doctor's note that always has *what*, *when* and *details* in the same places. Whoever reads it knows where to look.
 
-### A tiny example
-
-When a client asks for a page that does not exist, it gets:
+For example, when a client asks for a page that does not exist, it gets:
 
 ```json
 {
@@ -34,13 +30,11 @@ When a client asks for a page that does not exist, it gets:
 - `detail` explains *this* case in plain words.
 - `instance` says *where* it happened.
 
-### Why it helps
+This helps because:
 
 - Clients handle errors from your app the same way they handle errors from any other app that follows the standard.
 - The shape never leaks internal details such as stack traces.
 - It is opt-in: nothing changes until you switch it on.
-
-## How it works
 
 Winter Boot 2.4 can render every framework error as `application/problem+json`, the standard error format of [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457). This covers unknown routes (404), binding errors (400), [validation](/winter-boot/web/validation) failures, your own `HttpRestException`s and unexpected 500s. Clients get one predictable shape, with a machine-readable `type` and no internal details.
 
