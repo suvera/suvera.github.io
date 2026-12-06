@@ -245,6 +245,10 @@ PDO does not natively support nested (savepoint-based) transactions. `PROPAGATIO
 
 ---
 
+## Retrying transactional methods (2.4+)
+
+`#[Retryable]` always wraps `#[Transactional]`, so each attempt gets its own transaction: a failed attempt rolls back, and a failed commit counts as a failed attempt. A method that joins a transaction already open further up the call is not retried. See [Retries and Concurrency Limits](/winter-boot/ops/resilience#retries-and-transactions-locks-and-caching).
+
 ## Choosing an Approach
 
 <CardGrid>

@@ -1,0 +1,258 @@
+---
+title: "Retries and Concurrency Limits"
+sidebar:
+  label: "Retry & Concurrency"
+  order: 4
+description: "Winter Boot 2.4: retry bean methods with backoff using #[Retryable] and #[Recover], RetryTemplate for code, and per-worker bulkheads with #[ConcurrencyLimit]."
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Winter Boot 2.4 adds retries with backoff for bean methods (`#[Retryable]`, `#[Recover]`, `RetryTemplate`) and a per-worker cap on concurrent calls (`#[ConcurrencyLimit]`). Both need no `@Enable` attribute. The attributes are in `dev\winterframework\resilience\stereotype`.
+
+## Retry a method with #[Retryable] (2.4+)
+
+```php title="src/Payment/PaymentService.php"
+<?php
+declare(strict_types=1);
+
+namespace App\Payment;
+
+use dev\winterframework\resilience\stereotype\Recover;
+use dev\winterframework\resilience\stereotype\Retryable;
+use dev\winterframework\stereotype\Service;
+use dev\winterframework\txn\stereotype\Transactional;
+
+#[Service]
+class PaymentService {
+
+    // Every attempt opens and commits (or rolls back) its own transaction.
+    #[Transactional]
+    #[Retryable(maxAttempts: 4, backoffMs: 300, retryOn: [GatewayTimeoutException::class],
+        noRetryOn: [CardDeclinedException::class])]
+    public function capture(string $orderId, int $amountCents): Receipt {
+        return $this->gateway->capture($orderId, $amountCents);
+    }
+
+    #[Recover]
+    protected function captureFallback(GatewayTimeoutException $e, string $orderId, int $amountCents): Receipt {
+        $this->outbox->enqueueCaptureLater($orderId, $amountCents);
+        return Receipt::pending($orderId);
+    }
+}
+```
+
+When an attempt throws a retryable exception, the method runs again after a delay, up to `maxAttempts` attempts in total. When the last attempt fails, the last exception reaches the caller unchanged (not wrapped), unless a `#[Recover]` method takes it.
+
+`#[Retryable]` works on `#[Service]` and `#[Component]` methods (public or protected). It is refused at startup on a `#[RestController]` (move the retried logic into a service), on methods with by-reference parameters, and on methods returning `Generator`, `Iterator`, `Traversable` or `iterable` (wrap the code that consumes them in `RetryTemplate`).
+
+### Parameters
+
+Every tuning parameter is optional. A parameter you leave out comes from the named policy, then from `winter.resilience.retry.default`, then from the built-in value.
+
+| Parameter | Built-in | Meaning |
+| --- | --- | --- |
+| `maxAttempts` | `3` | Attempts in total, including the first; `1` = no retry. At most `maxAttemptsCap` (20). |
+| `backoffMs` | `200` | Delay before the second attempt. |
+| `multiplier` | `2.0` | Delay growth: attempt *n* waits `backoffMs × multiplier^(n-2)`. |
+| `maxBackoffMs` | `5000` | Upper bound of one delay. |
+| `jitter` | `0.1` | Each delay varies randomly by ± this fraction. |
+| `maxElapsedMs` | `0` | Total time budget including the delays; `0` = none. A delay that would end past the budget is not started. |
+| `retryOn` | `[]` | Exceptions to retry; `[]` = any `\Exception`. |
+| `noRetryOn` | `[]` | Exceptions never retried; wins over `retryOn`. |
+| `policy` | `''` | A named policy from `winter.resilience.retry.policies`. |
+| `recover` | `''` | The name of the `#[Recover]` method to use; `''` = match by type. |
+| `name` | `Class::method` | Label in logs and metrics. |
+
+Invalid values, unknown classes and unknown policies fail at startup.
+
+### Which exceptions are retried
+
+These are never retried, whatever `retryOn` says:
+
+- `\Error` and its subclasses (`TypeError`, ...) and `CancelledException`. Naming one in `retryOn` fails at startup.
+- Any exception matching `noRetryOn` (the attribute, the policy and `default.noRetryOn` together).
+- Client errors: an `HttpRestException` with a 4xx status (validation errors included), `MethodConstraintViolationException`, security exceptions (`AccessDeniedException`, `AuthenticationRequiredException`), resilience rejections (`ConcurrencyLimitExceededException`, a circuit breaker's or rate limiter's rejection) and `AopException`.
+- From `RestTemplate`: an `HttpClientErrorException` other than 408 and 429, and an `HttpServerErrorException` other than 502, 503 and 504.
+
+A broad `retryOn` such as `\Exception` or `\RuntimeException` never re-enables these. To retry one, name its class or a subclass of it in `retryOn`: `retryOn: [HttpServerErrorException::class]` retries a remote 500.
+
+Then `retryOn` decides: an empty list retries any `\Exception`, a list retries only its classes. Cause chains are not searched; list the thrown class.
+
+### Backoff and jitter
+
+With the defaults, attempts 2 and 3 wait about 200 ms and 400 ms. The delay is capped at `maxBackoffMs`, then varied by `jitter` so that many callers do not retry at the same moment. When a remote 429 or 503 carries a `Retry-After` header (seconds or an HTTP date), the delay is at least that long, capped at `maxBackoffMs`.
+
+### Named policies
+
+Keep shared settings in `application.yml` and refer to them by name:
+
+```yaml title="application.yml"
+winter:
+    resilience:
+        retry:
+            policies:
+                payments:
+                    maxAttempts: 5
+                    backoffMs: 500
+                    maxBackoffMs: 10000
+                    retryOn: [App\Payment\GatewayTimeoutException, dev\winterframework\util\concurrent\LockException]
+                    noRetryOn: [App\Payment\CardDeclinedException]
+                    maxElapsedMs: 20000
+```
+
+```php
+#[Retryable(policy: 'payments', maxAttempts: 3)]
+```
+
+Each setting is taken from the first place that sets it:
+
+| Setting | 1st | 2nd | 3rd | 4th |
+| --- | --- | --- | --- | --- |
+| `maxAttempts`, `backoffMs`, `multiplier`, `maxBackoffMs`, `jitter`, `maxElapsedMs`, `retryOn` | the attribute | `policies.<policy>` | `default` | built-in |
+| `noRetryOn` | all three lists together | | | |
+
+So `maxAttempts: 3` on the attribute wins over a policy's `5`, even though 3 is the built-in value. A `retryOn` list replaces the others; `noRetryOn` lists are merged, because merging can only stop retries.
+
+### Retry listeners
+
+A `#[Component]` (or `#[Service]`, `#[Configuration]`) class implementing `RetryListener` is found at startup and called for every `#[Retryable]` and for the injected `RetryTemplate`:
+
+```php
+#[Component]
+class RetryAudit implements RetryListener {
+    public function onRetry(RetryContext $ctx, \Throwable $failure, int $nextDelayMs): void { }
+    public function onExhausted(RetryContext $ctx, \Throwable $last): void { }
+    public function onSuccess(RetryContext $ctx, mixed $result): void { }
+}
+```
+
+A listener that throws is logged at WARN and never changes the outcome. Listeners are singletons serving every request: keep them stateless. Put each listener in its own file, as the class scan finds one class per file.
+
+## Fall back with #[Recover] (2.4+)
+
+A `#[Recover]` method on the same class runs when the retries of a `#[Retryable]` method end on a retryable exception (attempts used up, time budget spent, or the worker stopping). Its return value becomes the call's result; if it throws, that exception reaches the caller.
+
+- It is `public` or `protected` and not static. Its first parameter is the exception, typed `\Throwable` or a subclass.
+- Its other parameters are either none, or the retried method's parameters, in order, with compatible types. It then receives the original arguments.
+- Its return type must suit the retried method's (`void` only with `void`).
+- Among the matching methods, the one with the most specific exception type wins. Two methods for the same exception type fail at startup. Use `recover: 'methodName'` to pick one explicitly.
+- An exception that is never retried (see above) is not recovered: it reaches the caller.
+- With `winter.resilience.retry.enabled: false`, there is no recovery either.
+
+## Retries and transactions, locks and caching
+
+Retry always wraps the other aspects of the method, whatever order you write the attributes in ([Aspect order](/winter-boot/core/aop#aspect-order)):
+
+| Order | Aspect |
+| --- | --- |
+| -1000 | security |
+| -500 | `#[Retryable]` |
+| -200 | `#[ConcurrencyLimit]` |
+| -100 | `#[Validated]` |
+| 0 | `#[Transactional]`, `#[Lockable]`, `#[Cacheable]` and other aspects |
+
+So every attempt begins, commits or rolls back its own transaction, takes and releases its own lock and permit, and checks the cache again. A failed commit counts as a failed attempt. Retrying on `LockException` is the supported way to wait for a busy lock with backoff:
+
+```php
+#[Lockable(name: 'order-#{id}', ttlSeconds: 30, lockManager: 'dbLockManager')]
+#[Retryable(maxAttempts: 5, backoffMs: 100, retryOn: [LockException::class])]
+public function settle(int $id): void { }
+```
+
+When the method is called **inside a transaction that is already open** (a `#[Transactional]` caller further up) and joins it (`#[Transactional]` with `REQUIRED`, `SUPPORTS` or `MANDATORY`), it runs once, without retries: the first failure has already marked the shared transaction for rollback. A WARN line is logged once per method and worker. `REQUIRES_NEW` methods keep retrying.
+
+`#[Async]` methods are retried on the async worker when the job runs, never by the caller.
+
+## RetryTemplate (2.4+)
+
+For code that is not a whole bean method, inject `RetryTemplate`:
+
+```php
+use dev\winterframework\resilience\retry\RetryContext;
+use dev\winterframework\resilience\retry\RetryPolicy;
+use dev\winterframework\resilience\retry\RetryTemplate;
+use dev\winterframework\stereotype\Autowired;
+
+#[Autowired]
+private RetryTemplate $retryTemplate;
+
+public function charge(array $payload): array {
+    return $this->retryTemplate->execute(
+        fn(RetryContext $ctx) => $this->http->post('/charge', $payload),
+        RetryPolicy::builder()->maxAttempts(3)->backoff(100, 2.0, 2000)
+            ->retryIf(fn(\Throwable $t) => $t instanceof HttpServerErrorException && $t->getStatusCode() >= 502)
+            ->build(),
+        name: 'charge-api'
+    );
+}
+```
+
+- Without a policy, `execute()` uses `winter.resilience.retry.default`.
+- `retryIf()` replaces the `retryOn` check; the never-retried rules still apply first.
+- The last exception is rethrown unchanged. With `wrapFailures: true` you get a `RetryException` instead, with `getAttempts()`, `getFailures()` (the last 10) and the last failure as `getPrevious()`.
+- `RetryTemplate::create($policy, ...$listeners)` builds one without the container, for scripts and tests.
+
+## Limit concurrency with #[ConcurrencyLimit] (2.4+)
+
+```php
+#[Service]
+class LegacyInventoryClient {
+    // At most 4 concurrent calls per worker; wait up to 250 ms for a free permit.
+    #[ConcurrencyLimit(limit: 4, waitMs: 250, name: 'legacy-soap')]
+    public function reserve(string $sku, int $qty): bool { }
+
+    #[ConcurrencyLimit(limitString: '${legacy.soap.limit}', name: 'legacy-soap')]
+    public function release(string $sku, int $qty): bool { }
+}
+```
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `limit` | — | Concurrent calls allowed, `>= 1` (or use `limitString`). |
+| `limitString` | `''` | A `${property}` placeholder holding the limit. |
+| `waitMs` | `0` | How long a call waits for a permit: `0` = fail at once, `> 0` = up to that many ms, `-1` = wait without limit (logged at startup; discouraged). |
+| `name` | `Class::method` | Methods with the same name share one pool of permits; they must declare the same limit. |
+
+`winter.resilience.concurrencyLimit.limits.<name>` overrides the limit of a name.
+
+A call that gets no permit fails with `ConcurrencyLimitExceededException`: **503 Service Unavailable** with `Retry-After: 1` and the message "Service temporarily overloaded". The limiter name and limit are never sent to the client; they appear in an INFO line (`Concurrency limit 'legacy-soap' reached (4), rejected ...`) and in `getLimiterName()` / `getLimit()`. The dispatcher logs the rejection at INFO without a stack trace. Retries never retry it.
+
+A method holding a permit can call another method of the same limiter in the same coroutine without taking a second permit, so `limit: 1` does not deadlock on nested calls. Every attempt of a retried method takes a fresh permit.
+
+<Aside type="caution" title="Scope">
+The limit is **per worker process**, not cluster-wide: per pod it is `limit × worker_num`, per cluster `limit × worker_num × pods`. It protects what a worker holds, such as its pooled connections.
+</Aside>
+
+`#[ConcurrencyLimit]` also works on controller endpoints. On an endpoint returning a `StreamingResponseEntity`, the permit is released when the method returns the entity, before the stream is produced. To limit open streams, put the attribute on the service method the producer calls.
+
+## Swoole notes
+
+- Backoff uses `Swoole\Coroutine::sleep()`: only the waiting coroutine pauses, and other requests of the worker keep running. This works with `hook_flags: 0`. The retried operation itself, such as a PDO query, still blocks the worker under `hook_flags: 0`, as without retries.
+- A retry holds its coroutine, and any pooled connection, while it sleeps. On request paths, set `maxElapsedMs`, and keep it below `server.swoole.max_wait_time`.
+- When a worker is stopping, a retry ends before its next sleep (logged `stopped after attempt n/m: worker is stopping`) and runs `#[Recover]` if there is one. An attempt still running when the worker exits is abandoned.
+- Concurrency permits live in a `Swoole\Coroutine\Channel` of the worker. Outside coroutines (CLI commands), the limit is a plain counter that never waits.
+
+<Aside type="caution" title="Retry only what is safe to repeat">
+A retried method can run several times. Retry idempotent operations, or make them idempotent (for example, with an idempotency key), before adding `#[Retryable]`.
+</Aside>
+
+## Metrics and logs
+
+| Metric | Labels |
+| --- | --- |
+| `resilience_retry_calls` | `name`, `outcome`: `success_first`, `success_retry`, `recovered`, `exhausted`, `not_retryable`, `aborted_shutdown` |
+| `resilience_retry_attempts` | `name` (extra attempts) |
+| `resilience_concurrency_rejected` | `name` |
+| `resilience_concurrency_in_use` | `name` (gauge) |
+
+`RetryTemplate` names are capped at 256 per worker; further names are counted as `other`.
+
+| Event | Level |
+| --- | --- |
+| `Retry 'App\...::capture' attempt 2/4 failed with App\...GatewayTimeoutException; retrying in 612 ms` | WARN |
+| `Retry '...' exhausted after 4 attempts (2310 ms): App\...Exception, recovered by captureFallback` | WARN |
+| A failed inner attempt | DEBUG (no stack trace) |
+| `#[Retryable] on X::y skipped: called inside an existing transaction` | WARN, once per method |
+
+Logs contain the retry name, attempt numbers, delays and exception classes, never arguments, results or exception messages (messages only at DEBUG).

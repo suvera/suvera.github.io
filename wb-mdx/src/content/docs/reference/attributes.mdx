@@ -112,6 +112,16 @@ See [Async Tasks](/winter-boot/async/async-tasks), [Scheduled Tasks](/winter-boo
 
 See [Caching](/winter-boot/ops/caching).
 
+## Resilience
+
+| Attribute | Namespace | Purpose |
+| --- | --- | --- |
+| `#[Retryable]` | `dev\winterframework\resilience\stereotype` | Retries a method with backoff; wraps transactions and locks (2.4+). |
+| `#[Recover]` | `dev\winterframework\resilience\stereotype` | Fallback method used when retries are exhausted (2.4+). |
+| `#[ConcurrencyLimit]` | `dev\winterframework\resilience\stereotype` | Caps concurrent executions of a method per worker process (2.4+). |
+
+See [Retries and Concurrency Limits](/winter-boot/ops/resilience).
+
 ## AOP
 
 | Attribute | Namespace | Purpose |

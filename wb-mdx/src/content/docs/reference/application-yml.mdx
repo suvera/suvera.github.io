@@ -130,6 +130,27 @@ winter:
         instructions: ""
         allowedOrigins: []
         maxBodyBytes: 1048576
+    resilience:                   # optional, 2.4+
+        retry:
+            enabled: true
+            maxAttemptsCap: 20
+            default:
+                maxAttempts: 3
+                backoffMs: 200
+                multiplier: 2.0
+                maxBackoffMs: 5000
+                jitter: 0.1
+                maxElapsedMs: 0
+                retryOn: []
+                noRetryOn: []
+            policies:
+                payments:
+                    maxAttempts: 5
+                    retryOn: [App\Payment\GatewayTimeoutException]
+        concurrencyLimit:
+            maxLimiters: 1024
+            limits:
+                legacy-soap: 4
 ```
 
 - `application.name`, `application.id`, `application.version`: service identity, shown in the startup banner and available from `ApplicationContext`.
@@ -148,6 +169,12 @@ winter:
 - `coroutine.db.*`: database connection pool defaults (`maxConnections` per pool per worker, default `10`; `maxWaitMs`, default `5000`). Documented in [Database](/winter-boot/data/database#connection-pooling).
 - `telemetry.enabled`: set `false` to switch OpenTelemetry off. Documented in [Telemetry](/winter-boot/ops/telemetry).
 - `mcp.*`: the MCP tools endpoint, active only when the application has a `#[McpTool]`, `#[McpResource]` or `#[McpPrompt]`. `path`: endpoint path relative to `server.context-path`, default `/mcp`. `serverName`: name reported to MCP clients, default `application.name`. `serverTitle`: display title reported to MCP clients (`serverInfo.title`), not sent when empty (2.1.7+). `instructions`: text sent to clients on `initialize`, default empty. `allowedOrigins`: exact `Origin` values browsers may call from; any other request with an `Origin` header gets 403, default `[]`. `maxBodyBytes`: request size limit, default `1048576`. Documented in [MCP Tools](/winter-boot/web/mcp-tools).
+- `resilience.retry.enabled` (2.4+): `false` makes every `#[Retryable]` and `RetryTemplate` run once, without `#[Recover]` (a kill switch for incidents). Default `true`. Documented in [Retries and Concurrency Limits](/winter-boot/ops/resilience).
+- `resilience.retry.default.*` (2.4+): the values `#[Retryable]` parameters and `RetryTemplate` use when nothing else sets them: `maxAttempts` (3), `backoffMs` (200), `multiplier` (2.0), `maxBackoffMs` (5000), `jitter` (0.1), `maxElapsedMs` (0 = no budget), `retryOn` ([] = any `\Exception`), `noRetryOn` (merged into every policy). Invalid values fail at boot. Documented in [Retries](/winter-boot/ops/resilience#parameters).
+- `resilience.retry.policies.<name>.*` (2.4+): named policies with the same keys, used by `#[Retryable(policy: '<name>')]`. Documented in [Retries](/winter-boot/ops/resilience#named-policies).
+- `resilience.retry.maxAttemptsCap` (2.4+): the highest `maxAttempts` allowed anywhere, default `20`. Documented in [Retries](/winter-boot/ops/resilience#parameters).
+- `resilience.concurrencyLimit.limits.<name>` (2.4+): overrides the limit of the `#[ConcurrencyLimit]` with that name, per worker. Documented in [Concurrency limits](/winter-boot/ops/resilience#limit-concurrency-with-concurrencylimit-24).
+- `resilience.concurrencyLimit.maxLimiters` (2.4+): the most concurrency limiters one worker may create, default `1024`. Documented in [Concurrency limits](/winter-boot/ops/resilience#limit-concurrency-with-concurrencylimit-24).
 - `security.unserialize.allowedClasses`: classes that may be rebuilt when session, shared-cache and shared-queue data is read back. Absent (default) = any class; a list (or comma-separated string) = only those; `[]` = none (objects become `__PHP_Incomplete_Class`). Documented in [Request Sessions](/winter-boot/core/request-sessions).
 
 ### `datasource`

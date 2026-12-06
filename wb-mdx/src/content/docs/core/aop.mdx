@@ -365,10 +365,44 @@ Lower orders begin first. Attributes with the same order keep their declaration 
 | Order | Attributes |
 | --- | --- |
 | -1000 | security (authorization) attributes |
+| -500 | `#[Retryable]` ([Retries](/winter-boot/ops/resilience)) |
+| -200 | `#[ConcurrencyLimit]` |
 | -100 | `#[Validated]` |
 | 0 | everything else, in declaration order |
 
 Give an authorization guard a negative order below -100 so it runs before `#[Validated]`'s custom constraints, which may query data. The order applies on services and on controller endpoints alike.
+
+## Around aspects (2.4+)
+
+An aspect can wrap the call instead of only observing it: implement `AroundAspect` (namespace `dev\winterframework\stereotype\aop`) and decide when, and how often, the rest of the call runs. `#[Retryable]` is built this way.
+
+```php
+use dev\winterframework\core\aop\AopExecutionContext;
+use dev\winterframework\core\aop\AopInvocation;
+use dev\winterframework\stereotype\aop\AopContext;
+use dev\winterframework\stereotype\aop\AroundAspect;
+use dev\winterframework\util\log\Wlf4p;
+
+class TimingAspect implements AroundAspect {
+    use Wlf4p;
+
+    public function around(AopContext $ctx, AopExecutionContext $exCtx, AopInvocation $inv): mixed {
+        $start = hrtime(true);
+        try {
+            return $inv->proceed();          // the inner aspects and the method body
+        } finally {
+            self::logInfo('took ' . intdiv(hrtime(true) - $start, 1_000_000) . ' ms');
+        }
+    }
+
+    // begin/beginFailed/commit/commitFailed/failed: empty
+}
+```
+
+- `around()` is called instead of `begin()`. Its return value is the call's result; an exception it throws reaches the caller unchanged.
+- Each `proceed()` runs the aspects ordered after this one, then the body, and returns the result or throws. `proceed($args)` passes other arguments. `getAttempt()` counts the calls.
+- Around aspects need the `winter_boot` extension's interception, so they work on service and component methods, not on controller endpoints. Without it, `proceed()` throws an `AopException` rather than run the method without its inner aspects.
+- Keep the aspect stateless: one instance serves every call. Give its attribute an order (`OrderedAopStereoType`) to place it.
 
 ## AOP on controllers
 
@@ -395,6 +429,8 @@ The five methods of `WinterAspect` form the interceptor pipeline around every me
 | `commit(ctx, exCtx, result)` | After the method body succeeds | Caching the result, committing transactions |
 | `commitFailed(ctx, exCtx, result, ex)` | When `commit()` throws | Rolling back a partial commit |
 | `failed(ctx, exCtx, ex)` | When the method body throws | Rolling back transactions, releasing locks, logging errors |
+
+An around aspect, and every aspect ordered before one, gets `beginFailed(ctx, exCtx, AopStopExecution)` after a successful call and never `commit()` (2.4+), the same as aspects ordered before a `#[Cacheable]` hit. Treat `AopStopExecution` as success there.
 
 ### Commit failures
 

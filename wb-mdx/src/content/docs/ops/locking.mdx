@@ -278,6 +278,10 @@ public function etcdLockManager(): LockManager
 
 ## Handling LockException
 
+<Aside type="tip">
+To wait for a busy lock with backoff, retry on `LockException` (2.4+): `#[Retryable(maxAttempts: 5, backoffMs: 100, retryOn: [LockException::class])]` next to `#[Lockable]`. The lock is released between attempts. See [Retries](/winter-boot/ops/resilience#retries-and-transactions-locks-and-caching).
+</Aside>
+
 If the lock cannot be acquired within `waitMilliSecs` milliseconds, Winter Boot throws a `LockException`. Catch it in your controller or service layer and return an appropriate response to the caller.
 
 ```php title="OrderController.php"
