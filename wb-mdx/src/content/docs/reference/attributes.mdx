@@ -96,7 +96,7 @@ See [Datasources](/winter-boot/data/database), [Transactions](/winter-boot/data/
 | `#[EnableAsync]` | `dev\winterframework\stereotype\task` | Enables `#[Async]` on the application. |
 | `#[Async]` | `dev\winterframework\task\async\stereotype` | Dispatches a method to a background worker. |
 | `#[EnableScheduling]` | `dev\winterframework\stereotype\task` | Enables `#[Scheduled]` on the application. |
-| `#[Scheduled]` | `dev\winterframework\task\scheduling\stereotype` | Runs a method at a fixed rate or with a fixed delay (seconds). |
+| `#[Scheduled]` | `dev\winterframework\task\scheduling\stereotype` | Runs a method at a fixed rate, with a fixed delay (seconds) or on a cron expression in a time zone; optionally on one pod only (cron and onePodOnly 2.4+). |
 | `#[DaemonThread]` | `dev\winterframework\stereotype\cli` | Runs a `ServerWorkerProcess` subclass as a supervised background process. |
 | `#[Lockable]` | `dev\winterframework\stereotype\concurrent` | Lets only one caller run a method at a time, per node or cluster-wide. |
 

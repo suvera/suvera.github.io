@@ -10,7 +10,7 @@ import { Aside } from '@astrojs/starlight/components';
 Winter Boot 2.4 gives framework errors a stable code, such as `WINTER-WEB-0001` for an unknown route. Exception messages are written for humans and may change between versions; codes stay the same once a version ships, so dashboards, alerts and clients can match on them. You can define codes for your own exceptions the same way.
 
 <Aside>
-In 2.4 the codes are attached to exceptions (`getWinterErrorCode()`). So far only routing, binding, problem-details, validation, retry, concurrency-limit and around-aspect errors have specific codes; other framework errors still report their area's `…-0000` placeholder until they are classified. Response bodies, log lines and translated messages do not carry codes yet. Exception messages, HTTP statuses and response bodies are unchanged.
+In 2.4 the codes are attached to exceptions (`getWinterErrorCode()`). So far only routing, binding, problem-details, validation, retry, concurrency-limit, around-aspect and [scheduling](/winter-boot/async/scheduling#error-codes-24) errors have specific codes; other framework errors still report their area's `…-0000` placeholder until they are classified. Response bodies, log lines and translated messages do not carry codes yet. Exception messages, HTTP statuses and response bodies are unchanged.
 </Aside>
 
 ## Error codes (2.4+)
@@ -18,7 +18,7 @@ In 2.4 the codes are attached to exceptions (`getWinterErrorCode()`). So far onl
 A framework code is `WINTER-<AREA>-<NNNN>`:
 
 - `WINTER-` marks a framework code.
-- `<AREA>` names the part of the framework: `WEB` (dispatcher, routing, binding), `VALID` ([validation](/winter-boot/web/validation)), `RETRY` ([retries and concurrency limits](/winter-boot/ops/resilience)), `AOP`, `CORE`, `PDBC` and so on.
+- `<AREA>` names the part of the framework: `WEB` (dispatcher, routing, binding), `VALID` ([validation](/winter-boot/web/validation)), `RETRY` ([retries and concurrency limits](/winter-boot/ops/resilience)), `CRON` ([scheduling](/winter-boot/async/scheduling#error-codes-24)), `AOP`, `CORE`, `PDBC` and so on.
 - `<NNNN>` is four digits. Numbers are never reused or renumbered. `0000` in each area is a reserved placeholder for "not classified yet".
 
 Some codes:

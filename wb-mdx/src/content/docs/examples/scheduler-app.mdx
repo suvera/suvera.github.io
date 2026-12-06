@@ -130,10 +130,18 @@ Switch between the source files. Each tab shows the exact file from the sample.
 
             self::logInfo(trim($line));
         }
+
+        /**
+         * Weekday report at 07:30 Berlin time (cron, Winter Boot 2.4+).
+         */
+        #[Scheduled(cron: '30 7 * * MON-FRI', zone: 'Europe/Berlin')]
+        public function weekdayReport(): void {
+            self::logInfo('Weekday report at ' . date('c'));
+        }
     }
     ```
 
-    `fixedDelay` waits that many seconds after the previous run completes before starting the next, so runs never overlap. `initialDelay` postpones the first run after boot. All values are in seconds and must be positive.
+    `fixedDelay` waits that many seconds after the previous run completes before starting the next, so runs never overlap. `initialDelay` postpones the first run after boot. All values are in seconds and must be positive. `cron` (2.4+) runs on a [cron expression](/winter-boot/async/scheduling#cron-expressions-24) in a time zone instead.
   </TabItem>
 
   <TabItem label="bin/application.php">

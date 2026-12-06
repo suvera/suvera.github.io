@@ -107,6 +107,14 @@ winter:
         scheduling:
             poolSize: 1
             queueCapacity: 50
+            zone: UTC                  # optional, 2.4+
+            misfireGraceSeconds: 60    # optional, 2.4+
+            shutdownGraceSeconds: 2    # optional, 2.4+
+            lock:                      # optional, 2.4+
+                manager: dbLockManager
+                atMostFor: 600
+                atLeastFor: auto
+                heartbeat: true
     kv:
         port: 0          # 0 = KV store off
         address: 127.0.0.1
@@ -164,7 +172,7 @@ winter:
 - `rest.stream-idle-timeout` (2.3+): for streamed calls (`exchangeStream()`), the longest silence between two reads, not a total budget. Default `60.0`. Documented in [RestTemplate](/winter-boot/web/rest-template#errors-and-timeouts).
 - `rest.connect-timeout`: RestTemplate connect timeout in seconds. Default `5.0`. Documented in [RestTemplate](/winter-boot/web/rest-template).
 - `task.async.*`: async worker pool size, queue capacity, argument size limit, per-worker concurrency, and queue storage. Documented in [Async Tasks](/winter-boot/async/async-tasks).
-- `task.scheduling.*`: scheduler pool size and capacity. Documented in [Scheduling](/winter-boot/async/scheduling).
+- `task.scheduling.*`: scheduler pool size (`poolSize`, default `1`) and capacity (`queueCapacity`, default `50`; from 2.4 a task that does not fit fails startup). 2.4+: `zone` (cron time zone, default PHP's default time zone), `misfireGraceSeconds` (default `60`), `shutdownGraceSeconds` (drain on SIGTERM, default server `max_wait_time` - 1, so `2`), and the `onePodOnly` defaults `lock.manager` (no default), `lock.atMostFor` (`600`), `lock.atLeastFor` (`auto`), `lock.heartbeat` (`true`). Documented in [Scheduling](/winter-boot/async/scheduling).
 - `kv.*`, `queue.*`: node-local KV and queue stores (`port`, `address`, `token`). Documented in [Local Stores](/winter-boot/advanced/local-stores).
 - `coroutine.db.*`: database connection pool defaults (`maxConnections` per pool per worker, default `10`; `maxWaitMs`, default `5000`). Documented in [Database](/winter-boot/data/database#connection-pooling).
 - `telemetry.enabled`: set `false` to switch OpenTelemetry off. Documented in [Telemetry](/winter-boot/ops/telemetry).

@@ -62,7 +62,7 @@ Setting `management.endpoints.enabled: false` (or omitting it entirely) disables
 | `health` | `/health` | Aggregated health status from all `#[HealthInformer]` beans. Answers HTTP 503 when the status is `DOWN` or `OUT_OF_SERVICE`, otherwise 200. |
 | `info` | `/info` | Application information contributed by `#[InfoInformer]` beans. |
 | `mappings` | `/mappings` | Lists all registered HTTP route mappings. |
-| `scheduledtasks` | `/scheduledtasks` | Shows all tasks registered with the `#[Scheduled]` attribute. |
+| `scheduledtasks` | `/scheduledtasks` | Lists every `#[Scheduled]` task with its next and last run (see [below](#scheduled-tasks-endpoint)). |
 | `prometheus` | `/prometheus` | Prometheus metrics, including `http_request_duration` labeled by route template (e.g. `/users/{id}`) and method, recorded from each worker's first request. |
 | `heapdump` | `/heapdump` | Lists the server's processes (master, workers, task processes) with PID and memory details. |
 
@@ -81,6 +81,29 @@ curl http://localhost:8080/manage/health
 
 curl http://localhost:8080/manage/info
 ```
+
+## Scheduled tasks endpoint
+
+`scheduledtasks` groups the tasks by trigger: `fixedDelay`, `fixedRate` and, from 2.4, `cron`. Before Winter Boot 2.4 the endpoint always answered `{}`; it now lists every task. Each entry has `runnable` (`target` class and `method`), `name`, `nextRun` and `lastRun` (Unix seconds), `inProgress`, `id` and `workerId`, plus `interval` for fixed timings. From 2.4 entries also carry run statistics: `lastDurationMs`, `lastOutcome` (`ok`, `failed`, `overlap`, `missed`, `locked` or `lock_error`), `runs`, `failures`, `skipped`, `lockedOut` and `onePodOnly`.
+
+```json
+{
+  "cron": [{
+    "runnable": {"target": "App\\Jobs\\NightlyJobs", "method": "buildInvoices"},
+    "name": "App\\Jobs\\NightlyJobs::buildInvoices",
+    "expression": "0 0 2 * * *",
+    "zone": "Europe/Berlin",
+    "lastRun": 1796518800, "nextRun": 1796605200, "nextRunAt": "2026-12-07T02:00:00+01:00",
+    "lastDurationMs": 5312, "lastOutcome": "ok",
+    "runs": 14, "failures": 0, "skipped": 0, "lockedOut": 0,
+    "inProgress": 0, "onePodOnly": true,
+    "lockName": "scheduled:App.Jobs.NightlyJobs::buildInvoices", "lockManager": "dbLockManager",
+    "id": "3", "workerId": 1
+  }]
+}
+```
+
+Cron entries show the normalized 6-field `expression`, the `zone` and `nextRunAt` in that zone. `onePodOnly` entries show the lock name and the lock manager's bean name, never store details. The endpoint reveals class and method names, so keep it off or protected in production.
 
 ## Custom Health Checks with HealthIndicator
 

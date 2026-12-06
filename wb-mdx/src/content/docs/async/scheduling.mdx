@@ -2,12 +2,12 @@
 title: "Recurring Background Tasks with #[Scheduled] in Winter Boot"
 sidebar:
   label: "Scheduling"
-description: "Declare recurring background tasks in PHP using #[Scheduled]. Run on fixed intervals or fixed delays without external cron jobs or process managers."
+description: "Declare recurring background tasks in PHP using #[Scheduled]. Run on fixed intervals, fixed delays or cron expressions in any time zone, optionally on one pod of the cluster, without external cron jobs."
 ---
 
 import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
-The `#[Scheduled]` attribute runs a bean method on a recurring timer, with no external cron job. Scheduled tasks run in a **dedicated worker process**, separate from the HTTP workers, so a slow task never blocks request handling. Intervals are fixed (in seconds); cron expressions are not supported.
+The `#[Scheduled]` attribute runs a bean method on a recurring timer, with no external cron job. Scheduled tasks run in a **dedicated worker process**, separate from the HTTP workers, so a slow task never blocks request handling. Tasks run at fixed intervals or fixed delays (in seconds), or on cron expressions in a time zone (Winter Boot 2.4+).
 
 ## Prerequisites
 
@@ -38,10 +38,10 @@ class MyApplication
 
 ## The `#[Scheduled]` Attribute
 
-Place `#[Scheduled]` on a `public`, non-final, non-abstract `void` method with no required arguments, on a `#[Service]` or `#[Component]` bean. Set exactly one interval — `fixedDelay`, `fixedRate`, or one of their `String` variants; setting none or more than one throws an `AnnotationException` at startup.
+Place `#[Scheduled]` on a `public`, non-final, non-abstract `void` method with no required arguments, on a `#[Service]` or `#[Component]` bean. Set exactly one trigger — `fixedDelay`, `fixedRate`, one of their `String` variants, or `cron` (2.4+); setting none or more than one throws an `AnnotationException` at startup.
 
 <Aside type="caution">
-  All timing values are in **seconds** and must be positive.
+  All fixed timing values are in **seconds** and must be positive.
 </Aside>
 
 ### Parameters
@@ -63,6 +63,36 @@ Place `#[Scheduled]` on a `public`, non-final, non-abstract `void` method with n
 
 - **`initialDelayString`** `string`
   Property placeholder resolving to the `initialDelay` value from your application configuration.
+
+- **`cron`** `string` (2.4+)
+  A [cron expression](#cron-expressions-24) such as `'0 2 * * *'`, a macro such as `'@daily'`, or a placeholder such as `'${jobs.report.cron}'`. `'-'` (also as a resolved placeholder) disables the task. Cannot be combined with `fixedDelay*`, `fixedRate*` or `initialDelay*`.
+
+- **`zone`** `string` (2.4+)
+  IANA time zone for `cron`, such as `'Europe/Berlin'`. Defaults to `winter.task.scheduling.zone`. Only allowed with `cron`.
+
+- **`missedRun`** `MissedRun` (2.4+, default `MissedRun::SKIP`)
+  What a cron task does with a fire that starts too late: `SKIP` or `RUN_ONCE`. See [Missed runs](#missed-runs-24).
+
+- **`misfireGraceSeconds`** `int` (2.4+, default `winter.task.scheduling.misfireGraceSeconds`, 60)
+  A fire that starts later than this counts as missed.
+
+- **`onePodOnly`** `bool` (2.4+, default `false`)
+  Run each fire on one pod of the cluster only. See [Run on one pod only](#run-on-one-pod-only-24).
+
+- **`lockName`** `string` (2.4+)
+  Lease name for `onePodOnly`; default `scheduled:` + class (with `.` for `\`) + `::` + method. 1-191 characters of `[A-Za-z0-9:._-]`.
+
+- **`lockManager`** `string` (2.4+)
+  Bean name or class of a distributed `LockManager` for `onePodOnly`. Defaults to `winter.task.scheduling.lock.manager`.
+
+- **`lockAtMostFor`** `int` (2.4+, default `winter.task.scheduling.lock.atMostFor`, 600)
+  Lease length in seconds, at least 3.
+
+- **`lockAtLeastFor`** `int` (2.4+, default automatic)
+  Keep the lease this many seconds after the fire, even after a short run.
+
+- **`name`** `string` (2.4+)
+  Label for logs, metrics and the actuator. Default `Class::method`.
 
 ## Fixed Delay vs. Fixed Rate
 
@@ -140,6 +170,141 @@ class SomeScheduler
   Combine placeholders with [fallback chains](/winter-boot/configuration#fallback-chains-with-) such as `reportDelay: "$env.REPORT_DELAY || 45"` to tune intervals per environment.
 </Aside>
 
+## Cron expressions (2.4+)
+
+Set `cron` instead of a fixed timing. Both the 5-field form (minute first) and the 6-field form (second first) are accepted:
+
+```php title="NightlyJobs.php"
+use dev\winterframework\stereotype\Component;
+use dev\winterframework\task\scheduling\MissedRun;
+use dev\winterframework\task\scheduling\stereotype\Scheduled;
+
+#[Component]
+class NightlyJobs
+{
+    // 02:00 Berlin time, every day.
+    #[Scheduled(cron: '0 2 * * *', zone: 'Europe/Berlin')]
+    public function buildInvoices(): void { /* ... */ }
+
+    // Every 15 seconds (6-field form).
+    #[Scheduled(cron: '*/15 * * * * *')]
+    public function refreshLocalCache(): void { /* ... */ }
+
+    // Business days at 09:30 New York time, from configuration ("-" disables it).
+    #[Scheduled(cron: '${jobs.report.cron}', zone: 'America/New_York', missedRun: MissedRun::RUN_ONCE)]
+    public function morningReport(): void { /* ... */ }
+}
+```
+
+| Field | 6-field position | 5-field position | Values | Names |
+| --- | --- | --- | --- | --- |
+| second | 1 | (always `0`) | 0–59 | |
+| minute | 2 | 1 | 0–59 | |
+| hour | 3 | 2 | 0–23 | |
+| day of month | 4 | 3 | 1–31, `L` | |
+| month | 5 | 4 | 1–12 | `JAN`–`DEC` |
+| day of week | 6 | 5 | 0–7 (0 and 7 = Sunday) | `SUN`–`SAT` |
+
+- Each field is a comma list of `*`, `n`, `a-b`, `*/s`, `a-b/s` or `n/s` (from `n` to the end, step `s`). `?` is an alias of `*` in day of month and day of week.
+- Names are case-insensitive and may end ranges (`MON-FRI`). Wrapping ranges such as `FRI-MON` are rejected.
+- `L` alone in day of month means the last day of the month.
+- Macros: `@yearly` / `@annually` (`0 0 1 1 *`), `@monthly` (`0 0 1 * *`), `@weekly` (`0 0 * * 0`), `@daily` / `@midnight` (`0 0 * * *`), `@hourly` (`0 * * * *`).
+- Not supported, and rejected at startup: the Quartz extensions `W`, `#`, `nL`, `LW`, `L-n`, a year field, and `@reboot`. An expression that never fires (`0 0 30 2 *`) is rejected too.
+
+<Aside type="caution" title="Day of month OR day of week">
+  When **both** day of month and day of week are restricted (neither is `*` or `?`), a day matches when **either** matches, as in POSIX cron. `0 0 13 * FRI` fires on every 13th **and** on every Friday, not only on Friday the 13th.
+</Aside>
+
+Errors name the field position and the reason, never the expression itself, because it may come from an environment variable. You can also parse expressions in code:
+
+```php
+use dev\winterframework\task\scheduling\cron\CronExpression;
+
+$cron = CronExpression::parse('0 9 * * MON-FRI');   // InvalidCronExpressionException when invalid
+$next = $cron->next(new \DateTimeImmutable(), new \DateTimeZone('Europe/Berlin'));
+```
+
+## Time zones and daylight saving (2.4+)
+
+A cron task runs in its `zone`, or in `winter.task.scheduling.zone` (default: PHP's default time zone, UTC if unset). Clock changes follow fixed rules:
+
+- **A time that does not exist** (skipped by spring-forward) fires at the first instant after the change. All fires inside the skipped hour run once, at that instant.
+- **A time that occurs twice** (repeated by fall-back) fires once, on the first pass, unless the hour field is `*` or `*/n`: such interval-like tasks fire on both passes, following real time.
+
+Examples for `America/New_York`:
+
+| Expression | Day | Runs at |
+| --- | --- | --- |
+| `30 2 * * *` | 2026-03-08 (spring-forward) | 03:00 EDT |
+| `*/30 * * * *` | 2026-03-08 | 01:00, 01:30 EST, then 03:00, 03:30 EDT |
+| `30 1 * * *` | 2026-11-01 (fall-back) | 01:30 EDT only |
+| `*/30 * * * *` | 2026-11-01 | 01:00, 01:30 EDT, then 01:00, 01:30 EST |
+
+## Missed runs (2.4+)
+
+A cron fire that starts more than `misfireGraceSeconds` (default 60) late is **missed**, for example when the scheduler process was blocked by a synchronous job. With `missedRun: MissedRun::SKIP` (the default) it is dropped and the next fire is scheduled; with `MissedRun::RUN_ONCE` the task runs once now, however many fires were missed. Runs missed while the application was down are not caught up.
+
+While a run is still in progress, a fire that comes due is skipped (`overlap`), as for fixed timings.
+
+## Run on one pod only (2.4+)
+
+Without `onePodOnly`, every application instance runs its own scheduler, so each task runs once **per pod**. With `onePodOnly: true` each fire runs on **one pod of the cluster**: before every run the pod takes a lease from a distributed [`LockManager`](/winter-boot/ops/locking), and the other pods skip that fire.
+
+```php
+#[Scheduled(cron: '0 2 * * *', zone: 'Europe/Berlin', onePodOnly: true,
+    lockManager: 'dbLockManager', lockAtMostFor: 1800)]
+public function buildInvoices(): void { /* ... */ }
+```
+
+```php title="LockConfig.php"
+#[Configuration]
+class LockConfig
+{
+    #[Bean('dbLockManager')]
+    public function dbLockManager(DataSource $ds): LockManager
+    {
+        return new PdoLockManager($ds);
+    }
+}
+```
+
+- **Lock manager.** `lockManager` (or `winter.task.scheduling.lock.manager`) must name a distributed manager: `PdoLockManager`, `DbalLockManager`, `RedisLockManager` or another `StoreLockManager`. A name that is not a bean fails startup; the node-local `DefaultLockManager` stops the server when the scheduler starts. With Redis, build `RedisLockManager` on a template bean (`PhpRedisTemplate`), not on a raw `\Redis` client, so the heartbeat and the task never share a connection.
+- **Triggers.** `cron` or `fixedRate`. A `fixedRate` task with `onePodOnly` fires on a grid aligned to the epoch (every multiple of the rate since 1970-01-01T00:00Z), so pods started at different times share the same fires; `initialDelay` still means "not before". `fixedDelay` is rejected, because each pod measures it from its own last run. Fires must be at least 2 seconds apart.
+- **`lockAtMostFor`** (default 600 s) is the lease length, the safety net when a pod dies mid-run. With `winter.task.scheduling.lock.heartbeat: true` (the default) the lease is extended every `lockAtMostFor / 3` seconds while the task runs, so a run may take longer. When the lease is lost anyway, an ERROR is logged and the task keeps running.
+- **`lockAtLeastFor`** keeps the lease after a short run, so a pod whose clock or tick is a little behind still finds the fire taken. It is counted from the scheduled fire time and never reaches the next fire. The automatic default is `max(5, minGap / 2)`, lowered below the smallest gap between fires (`minGap`) and below `lockAtMostFor`. An explicit value must be shorter than both; `0` is accepted with a warning, because then a short run can repeat on another pod.
+- **A pod that reaches a fire late** (later than `lockAtLeastFor` or the misfire grace) counts it as missed instead of running it, because another pod may already have run it.
+- **Lock store unreachable:** the fire is **skipped** on that pod (`lock_error`, logged as ERROR). Running twice is not risked.
+- **Clocks.** Keep pods in sync with NTP. `lockAtLeastFor` must exceed the clock skew with Redis, and twice the skew with `PdoLockManager`, whose expiry times come from the application clocks.
+
+<Aside type="note">
+  Apps that already guard a task with a distributed [`#[Lockable]`](/winter-boot/ops/locking) keep working. `onePodOnly` skips quietly on the other pods instead of throwing a `LockException` into the log on every fire.
+</Aside>
+
+## Which process runs tasks
+
+Tasks run in the scheduler process(es) (`poolSize`), never in HTTP workers. That process runs with all Swoole coroutine hooks enabled, whatever `server.swoole.hook_flags` says, and a reload (`SIGUSR1`) restarts the HTTP workers but not the scheduler, so a running task is not interrupted by a deploy-time reload.
+
+**Shutdown (2.4+).** On SIGTERM or SIGINT the scheduler process starts no new runs and waits up to `winter.task.scheduling.shutdownGraceSeconds` (default `max_wait_time - 1`, so 2 s with the default `server.swoole.max_wait_time: 3`) for the running ones, then exits. Swoole kills it about `max_wait_time` after its SIGTERM, so keep the grace below `max_wait_time` (startup warns otherwise) and raise both for long jobs; Kubernetes `terminationGracePeriodSeconds` must cover twice `max_wait_time`. A task still running when the grace ends **keeps** its `onePodOnly` lease until `lockAtMostFor`, so no other pod starts it while this one may still be working. A restarted scheduler process runs a task again that a crash left marked in progress.
+
+## Error codes (2.4+)
+
+Scheduling errors carry [error codes](/winter-boot/core/error-codes-and-i18n) in the `CRON` area. They are startup or scheduler-process errors, never shown to clients.
+
+| Code | Meaning |
+| --- | --- |
+| `WINTER-CRON-0001` | Invalid cron expression (`InvalidCronExpressionException`, or the `#[Scheduled]` error for it) |
+| `WINTER-CRON-0002` | Unsupported cron syntax (`W`, `#`, `nL`, `LW`, `L-n`, `@reboot`) |
+| `WINTER-CRON-0003` | The cron expression never fires |
+| `WINTER-CRON-0004` | Not exactly one trigger, or `cron` with `initialDelay` |
+| `WINTER-CRON-0005` | Invalid `zone`, or `zone` without `cron` |
+| `WINTER-CRON-0006` | Invalid `onePodOnly` settings |
+| `WINTER-CRON-0007` | The `onePodOnly` lock manager is not a bean |
+| `WINTER-CRON-0008` | The `onePodOnly` lock manager is not distributed |
+| `WINTER-CRON-0009` | More tasks than `winter.task.scheduling.queueCapacity` |
+| `WINTER-CRON-0010` | `#[Scheduled]` without the `swoole` extension |
+| `WINTER-CRON-0011` | A fixed timing placeholder resolved to zero or less |
+| `WINTER-CRON-0012` | No shared table for a scheduler process (internal) |
+
 ## Configuration
 
 Configure the scheduling worker pool in `application.yml` under `winter.task.scheduling`:
@@ -150,15 +315,25 @@ winter:
     scheduling:
       poolSize: 1        # Number of scheduling worker processes (default 1)
       queueCapacity: 50  # Maximum number of scheduled tasks (default 50)
+      zone: UTC                  # optional, 2.4+; default: PHP's default time zone
+      misfireGraceSeconds: 60    # optional, 2.4+
+      shutdownGraceSeconds: 2    # optional, 2.4+; default: server max_wait_time - 1
+      lock:                      # optional, 2.4+; defaults for onePodOnly
+        manager: dbLockManager   # bean name or class of a distributed LockManager
+        atMostFor: 600           # lease length in seconds
+        atLeastFor: auto         # or seconds
+        heartbeat: true          # extend the lease while the task runs
 ```
 
 - **`poolSize`** `int` (default `1`)
   Number of worker processes that run scheduled tasks.
 - **`queueCapacity`** `int` (default `50`)
-  Maximum number of `#[Scheduled]` methods the scheduler can track.
+  Maximum number of `#[Scheduled]` methods per scheduler process. From 2.4 a task that does not fit fails startup (`WINTER-CRON-0009`); before, it was dropped silently.
+- **`zone`**, **`misfireGraceSeconds`**, **`shutdownGraceSeconds`**, **`lock.*`** (2.4+)
+  See [Time zones](#time-zones-and-daylight-saving-24), [Missed runs](#missed-runs-24), [Which process runs tasks](#which-process-runs-tasks) and [Run on one pod only](#run-on-one-pod-only-24).
 
 <Aside type="note">
-  With more than one application instance (for example several pods), every instance runs its own scheduler, so each task runs once **per instance**. Guard tasks that must run only once cluster-wide with a distributed [`#[Lockable]`](/winter-boot/ops/locking).
+  With more than one application instance (for example several pods), every instance runs its own scheduler, so each task runs once **per instance**. For tasks that must run once cluster-wide, use [`onePodOnly`](#run-on-one-pod-only-24) (2.4+), or guard the method with a distributed [`#[Lockable]`](/winter-boot/ops/locking).
 </Aside>
 
 ## Complete Example

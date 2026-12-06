@@ -276,6 +276,10 @@ public function etcdLockManager(): LockManager
 }
 ```
 
+## Scheduled tasks on one pod (2.4+)
+
+To run a `#[Scheduled]` task once per fire across the cluster, set `onePodOnly: true` and name a distributed lock manager; see [Run on one pod only](/winter-boot/async/scheduling#run-on-one-pod-only-24). The node-local `DefaultLockManager` (`flock`) is refused there, because it cannot see other pods.
+
 ## Handling LockException
 
 <Aside type="tip">
