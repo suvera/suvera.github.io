@@ -671,3 +671,7 @@ Register your implementation under the bean name `errorController`, either as a 
 ### Problem Details (2.4+)
 
 Set `winter.web.problemdetails.enabled: true` to answer every framework error as RFC 9457 `application/problem+json` instead of the body above. Throw `ErrorResponseException` to send an exact problem of your own. See [Problem Details](/winter-boot/web/problem-details).
+
+### Error codes (2.4+)
+
+Framework exceptions carry a stable error code such as `WINTER-WEB-0010` (a missing parameter), and you can give your own exceptions codes. See [Error Codes](/winter-boot/core/error-codes-and-i18n).

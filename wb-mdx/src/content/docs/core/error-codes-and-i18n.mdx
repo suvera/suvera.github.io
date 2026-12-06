@@ -1,0 +1,129 @@
+---
+title: "Error Codes: Stable Codes for Winter Boot Exceptions"
+sidebar:
+  label: "Error Codes"
+description: "Winter Boot 2.4 gives framework exceptions a stable error code such as WINTER-WEB-0001, lets you define your own codes as enums, and checks every code at startup."
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Winter Boot 2.4 gives framework errors a stable code, such as `WINTER-WEB-0001` for an unknown route. Exception messages are written for humans and may change between versions; codes stay the same once a version ships, so dashboards, alerts and clients can match on them. You can define codes for your own exceptions the same way.
+
+<Aside>
+In 2.4 the codes are attached to exceptions (`getWinterErrorCode()`). So far only routing, binding, problem-details, validation, retry, concurrency-limit and around-aspect errors have specific codes; other framework errors still report their area's `…-0000` placeholder until they are classified. Response bodies, log lines and translated messages do not carry codes yet. Exception messages, HTTP statuses and response bodies are unchanged.
+</Aside>
+
+## Error codes (2.4+)
+
+A framework code is `WINTER-<AREA>-<NNNN>`:
+
+- `WINTER-` marks a framework code.
+- `<AREA>` names the part of the framework: `WEB` (dispatcher, routing, binding), `VALID` ([validation](/winter-boot/web/validation)), `RETRY` ([retries and concurrency limits](/winter-boot/ops/resilience)), `AOP`, `CORE`, `PDBC` and so on.
+- `<NNNN>` is four digits. Numbers are never reused or renumbered. `0000` in each area is a reserved placeholder for "not classified yet".
+
+Some codes:
+
+| Code | Meaning |
+| --- | --- |
+| `WINTER-WEB-0001` | No endpoint for the request path (404) |
+| `WINTER-WEB-0010` | A required parameter is missing (400) |
+| `WINTER-WEB-0011` | A parameter has an invalid value (400) |
+| `WINTER-WEB-0012` | The request body is not valid JSON (400) |
+| `WINTER-VALID-0001` | Validation failed (400) |
+| `WINTER-RETRY-0002` | Concurrency limit reached (503) |
+| `WINTER-APP-0000` | An application exception that sets no code |
+| `WINTER-CORE-0001` | A third-party or engine exception (`PDOException`, `TypeError`) |
+
+Framework exceptions implement `dev\winterframework\exception\code\CodedException`:
+
+```php
+use dev\winterframework\exception\code\ErrorCodes;
+
+try {
+    $orders->place($order);
+} catch (\Throwable $e) {
+    $code = ErrorCodes::codeOf($e);   // "WINTER-RETRY-0002", or "WINTER-CORE-0001" for a foreign exception
+}
+```
+
+- `getWinterErrorCode()` returns the code: the one set where the exception was thrown, else the default of its class.
+- `getWinterMessageArgs()` returns the values the code's message template uses, e.g. `['name' => 'limit']`.
+- `ErrorCodes::of($e)` works for any throwable; it answers `WINTER-CORE-0001` for exceptions that carry no code.
+
+Framework code that threw a PHP built-in exception now throws a coded subclass of it, such as `WinterInvalidArgumentException` (namespace `dev\winterframework\exception\builtin`). The message is the same, and existing `catch (\InvalidArgumentException $e)` blocks still match.
+
+## Defining your own codes (2.4+)
+
+Declare your codes as a backed enum that implements `ErrorCode` and carries `#[ErrorCodes]`. Use your own prefix, never `WINTER-` or `WB-`: `SHOP-ORDER-0001` is fine.
+
+```php title="src/Error/ShopError.php"
+<?php
+declare(strict_types=1);
+
+namespace App\Error;
+
+use dev\winterframework\exception\code\ErrorCode;
+use dev\winterframework\exception\code\ErrorCodeDefaults;
+use dev\winterframework\stereotype\ErrorCodes;
+
+#[ErrorCodes]
+enum ShopError: string implements ErrorCode {
+    use ErrorCodeDefaults;   // title() = null, isClientVisible() = false
+
+    case ORDER_NOT_FOUND = 'SHOP-ORDER-0001';
+    case OUT_OF_STOCK    = 'SHOP-ORDER-0002';
+
+    public function template(): string {
+        return match ($this) {
+            self::ORDER_NOT_FOUND => 'Order {id} does not exist',
+            self::OUT_OF_STOCK => 'Only {left} item(s) left',
+        };
+    }
+}
+```
+
+- Put each enum in its own file inside a scanned namespace. At startup Winter Boot registers it in the `ErrorCodeCatalog` bean.
+- Startup fails, naming the enum and the code, if a code is malformed, uses a framework prefix or area, looks like an audit id (`WB-…`), or is already used by the framework, a module or another enum.
+- `template()` is the English message, with `{name}` placeholders filled from the exception's message args.
+
+## Throwing coded exceptions (2.4+)
+
+Attach a code where you throw. The message and `getCode()` stay as they are:
+
+```php
+use App\Error\ShopError;
+use dev\winterframework\exception\HttpRestException;
+use dev\winterframework\web\http\HttpStatus;
+
+throw new HttpRestException(HttpStatus::$NOT_FOUND, 'Order ' . $id . ' does not exist')
+    ->withWinterErrorCode(ShopError::ORDER_NOT_FOUND, ['id' => $id]);
+```
+
+Or give an exception class a default code:
+
+```php
+class OutOfStock extends HttpRestException {
+    protected const DEFAULT_ERROR_CODE = ShopError::OUT_OF_STOCK;
+}
+```
+
+- Message args are sanitized: string keys and scalar values only, control characters removed, strings cut at 200 characters, at most 8 args.
+- Pass only values your code chose (a parameter name, an id you looked up), never raw headers, query values or request bodies.
+- An application exception without a code reports `WINTER-APP-0000`.
+
+## Module authors: registering a catalog (2.4+)
+
+A module registers its enum in its `init()`, in an area reserved for it (for example `REDIS` in winter-data-redis, `DOCTR` in winter-doctrine):
+
+```php
+use dev\winterframework\core\context\ApplicationContext;
+use dev\winterframework\core\context\ApplicationContextData;
+use dev\winterframework\exception\code\ErrorCodeCatalog;
+
+public function init(ApplicationContext $ctx, ApplicationContextData $ctxData): void {
+    $ctx->beanByClass(ErrorCodeCatalog::class)->register(RedisError::class, ['REDIS']);
+    // ...
+}
+```
+
+The catalog is frozen at startup, after the modules and the application enums are registered and before the server starts; a later `register()` throws `LogicException`. In a test, `ErrorCodeAssert::assertCatalog([RedisError::class], ['REDIS'])` (namespace `dev\winterframework\test\error`) checks an enum without booting.

@@ -17,6 +17,7 @@ Winter Boot's programming model is built on PHP 8 attributes. This page lists ev
 | `#[OnApplicationReady]` | `dev\winterframework\stereotype` | On a bean class implementing `ApplicationReadyEvent`: its `onApplicationReady()` runs once the context is ready. |
 | `#[OnWorkerStart]`, `#[OnWorkerStop]` | `dev\winterframework\stereotype` | On a bean class implementing `WorkerStartEvent` / `WorkerStopEvent`: runs in each Swoole worker as it starts / stops. |
 | `#[Module]` | `dev\winterframework\stereotype` | Registers a class as a Winter module (see [Module System](/winter-boot/core/module-system)). |
+| `#[ErrorCodes]` | `dev\winterframework\stereotype` | Marks an application `ErrorCode` enum so its codes are registered and checked at startup (see [Error Codes](/winter-boot/core/error-codes-and-i18n)) (2.4+). |
 | `#[EnableTransactionManagement]`, `#[EnableCaching]`, `#[EnableAsync]`, `#[EnableScheduling]` | see sections below | Feature switches placed on the `#[WinterBootApplication]` class. |
 
 See [Application Lifecycle](/winter-boot/core/application-lifecycle) and [Configuration](/winter-boot/configuration).
