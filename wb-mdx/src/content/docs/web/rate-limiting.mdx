@@ -95,7 +95,7 @@ class ExportService {
 }
 ```
 
-The startup fails with a clear message when a limit cannot work: a limit below 1, a missing `keyHeader`, an `ARGUMENT` key on a controller, two limits with one name but different settings, an unknown `limits.<name>` setting, or no store.
+The startup fails with a clear message when a limit cannot work: a limit below 1, a missing `keyHeader`, an `ARGUMENT` key on a controller, a limit on a controller method that is not a route (it would never run; put it on the route or on a service method), two limits with one name but different settings, an unknown `limits.<name>` setting, or no store.
 
 ## Choosing the key: IP, header, principal, argument, custom
 
