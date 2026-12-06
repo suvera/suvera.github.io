@@ -70,6 +70,7 @@ winter:
         id: MyApp
         version: 1.0.0
     web:
+        trustedProxies: []        # optional, 2.4+
         request:
             enableTrace: true
         json:
@@ -159,6 +160,32 @@ winter:
             maxLimiters: 1024
             limits:
                 legacy-soap: 4
+        ratelimit:                # optional, 2.4+
+            store: local          # required once a limit exists: local | redis | <bean name>
+            onStoreFailure: local
+            keySecret: ""
+            ipv6Prefix: 64
+            headers: draft
+            local:
+                maxKeys: 100000
+                sweepSeconds: 10
+            denyCache:
+                enabled: true
+                maxEntries: 10000
+            redis:
+                template: ''
+                prefix: 'wb:rl:'
+                slowMs: 50
+            limits:
+                login-ip:
+                    limit: 5
+                    windowSeconds: 60
+            global:
+                enabled: false
+                limit: 2000
+                windowSeconds: 1
+                key: IP
+                exclude: []
 ```
 
 - `application.name`, `application.id`, `application.version`: service identity, shown in the startup banner and available from `ApplicationContext`.
@@ -182,6 +209,19 @@ winter:
 - `resilience.retry.policies.<name>.*` (2.4+): named policies with the same keys, used by `#[Retryable(policy: '<name>')]`. Documented in [Retries](/winter-boot/ops/resilience#named-policies).
 - `resilience.retry.maxAttemptsCap` (2.4+): the highest `maxAttempts` allowed anywhere, default `20`. Documented in [Retries](/winter-boot/ops/resilience#parameters).
 - `resilience.concurrencyLimit.limits.<name>` (2.4+): overrides the limit of the `#[ConcurrencyLimit]` with that name, per worker. Documented in [Concurrency limits](/winter-boot/ops/resilience#limit-concurrency-with-concurrencylimit-24).
+- `web.trustedProxies` (2.4+): CIDRs or addresses of your load balancers and proxies. `X-Forwarded-For` is read for the client address only when the connection comes from one of them, right to left, skipping trusted hops. Default `[]` = never read. An invalid entry stops startup (`WINTER-RATE-0010`). Documented in [Rate Limiting](/winter-boot/web/rate-limiting#client-address-behind-proxies).
+- `resilience.ratelimit.store` (2.4+): where `#[RateLimited]` counts live: `local` (all workers of **this pod only**), `redis` (the **whole cluster**, needs winter-data-redis) or the name of a `RateLimitStore` bean. No default: required once any limit exists, else startup stops (`WINTER-RATE-0007`). Documented in [Rate Limiting](/winter-boot/web/rate-limiting#where-limits-are-stored).
+- `resilience.ratelimit.onStoreFailure` (2.4+): what limits do while a cluster store is unreachable: `local` (count on this pod only, default), `allow` or `deny` (503). Documented in [Rate Limiting](/winter-boot/web/rate-limiting#when-the-store-is-unreachable).
+- `resilience.ratelimit.keySecret` (2.4+): secret for hashing limit keys; set the same value on every pod. Default `""` (a fixed key). Changing it resets all counts.
+- `resilience.ratelimit.ipv6Prefix` (2.4+): IPv6 clients are counted per network of this size, default `64`.
+- `resilience.ratelimit.headers` (2.4+): `draft` sends the `RateLimit` and `RateLimit-Policy` headers, `none` does not. Default `draft`.
+- `resilience.ratelimit.local.maxKeys`, `local.sweepSeconds` (2.4+): clients tracked per pod by the `local` table (default `100000`, about 13 MB) and how often old windows are removed (default `10` s).
+- `resilience.ratelimit.denyCache.enabled`, `denyCache.maxEntries` (2.4+): per-worker memory of refused keys, default `true` and `10000`.
+- `resilience.ratelimit.redis.template` (2.4+): bean name of the `phpredis.singles` (or sentinel, cluster) template the `redis` store uses. Empty means the first `phpredis.singles` entry. Read by winter-data-redis.
+- `resilience.ratelimit.redis.prefix` (2.4+): prefix of the store's Redis keys. Default `wb:rl:`.
+- `resilience.ratelimit.redis.slowMs` (2.4+): a store call slower than this, in ms, makes the worker skip the store for 1 s. Default `50`.
+- `resilience.ratelimit.limits.<name>.*` (2.4+): overrides `limit`, `windowSeconds`, `burst`, `algorithm`, `store` and `onStoreFailure` of the limit with that name. Another setting name stops startup.
+- `resilience.ratelimit.global.*` (2.4+): a limit for every request, before routing. `enabled` (default `false`), `limit` (`2000`), `windowSeconds` (`1`), `key` (`IP`, `HEADER` with `keyHeader`, or `GLOBAL`; not `PRINCIPAL`, since it runs before login), `exclude` (regular expressions on the path; actuator routes are always exempt), `store`, `onStoreFailure`. Documented in [Rate Limiting](/winter-boot/web/rate-limiting#global-limit).
 - `resilience.concurrencyLimit.maxLimiters` (2.4+): the most concurrency limiters one worker may create, default `1024`. Documented in [Concurrency limits](/winter-boot/ops/resilience#limit-concurrency-with-concurrencylimit-24).
 - `security.unserialize.allowedClasses`: classes that may be rebuilt when session, shared-cache and shared-queue data is read back. Absent (default) = any class; a list (or comma-separated string) = only those; `[]` = none (objects become `__PHP_Incomplete_Class`). Documented in [Request Sessions](/winter-boot/core/request-sessions).
 

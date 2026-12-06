@@ -247,6 +247,10 @@ $this->security->runAs(SystemPrincipal::named('nightly-export', ['ops']), functi
 The caller is kept per request and per coroutine. Two requests handled at the
 same time never see each other's caller.
 
+A rate limit with `key: KeySource::PRINCIPAL` counts per caller found here
+(tenant and name); anonymous callers count per address. See
+[Rate Limiting](/winter-boot/web/rate-limiting#choosing-the-key-ip-header-principal-argument-custom).
+
 ## AI agents (MCP tools)
 
 The [MCP endpoint](/winter-boot/web/mcp) is protected like any other path. With

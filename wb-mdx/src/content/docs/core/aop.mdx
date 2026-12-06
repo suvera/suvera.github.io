@@ -371,6 +371,7 @@ Lower orders begin first. Attributes with the same order keep their declaration 
 | --- | --- |
 | -1000 | security (authorization) attributes |
 | -500 | `#[Retryable]` ([Retries](/winter-boot/ops/resilience)) |
+| -300 | `#[RateLimited]` ([Rate Limiting](/winter-boot/web/rate-limiting); on endpoints it runs in the dispatcher instead) |
 | -200 | `#[ConcurrencyLimit]` |
 | -100 | `#[Validated]` |
 | 0 | everything else, in declaration order |

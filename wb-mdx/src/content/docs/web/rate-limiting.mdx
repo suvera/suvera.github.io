@@ -1,0 +1,263 @@
+---
+title: "Rate Limiting"
+sidebar:
+  label: "Rate Limiting"
+  order: 7
+description: "Winter Boot 2.4: limit how often a client may call an endpoint or a service method with #[RateLimited], answer 429 with Retry-After and RateLimit headers, and choose whether the count is kept per pod or for the whole cluster."
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Think of a water fountain in a park. Everyone may drink, but if one person stands there filling buckets all day, nobody else gets a turn. A rate limit is a polite rule at the fountain: "each person, at most five cups a minute". Someone who asks for a sixth cup hears "please come back in a little while", and everyone else still gets water.
+
+`#[RateLimited]` puts such a rule on a method. You say how many calls are allowed in a time window and whom to count: each client address, each logged-in user, or each value of a header or argument. When a caller goes over the limit, Winter Boot does not run the method. On a web endpoint it answers `429 Too Many Requests` and says when to try again.
+
+```php
+#[GetMapping(path: '/api/search')]
+#[RateLimited(limit: 30, windowSeconds: 60)]   // 30 searches a minute per client address
+public function search(#[RequestParam] string $q): array { /* ... */ }
+```
+
+This helps because:
+
+- One busy or misbehaving client cannot use up the service for everyone else.
+- Password guessing becomes slow: five tries a minute instead of thousands.
+- You add one attribute and one setting; you do not write counters, clocks or clean-up code.
+
+The attribute is in `dev\winterframework\resilience\stereotype`, the key and algorithm enums in `dev\winterframework\resilience\ratelimit`. Rate limiting is new in 2.4.
+
+## Limit an endpoint with #[RateLimited] (2.4+)
+
+```php title="src/Web/AuthController.php"
+<?php
+declare(strict_types=1);
+
+namespace App\Web;
+
+use dev\winterframework\resilience\ratelimit\KeySource;
+use dev\winterframework\resilience\stereotype\RateLimited;
+use dev\winterframework\stereotype\RestController;
+use dev\winterframework\stereotype\web\PostMapping;
+use dev\winterframework\stereotype\web\RequestBody;
+
+#[RestController]
+class AuthController {
+
+    // 5 attempts a minute per client address, and 20 an hour per user name.
+    #[PostMapping(path: '/login')]
+    #[RateLimited(name: 'login-ip', limit: 5, windowSeconds: 60)]
+    #[RateLimited(name: 'login-user', limit: 20, windowSeconds: 3600, key: KeySource::CUSTOM,
+        keyResolver: LoginUserKey::class, onStoreFailure: 'deny')]
+    public function login(#[RequestBody] LoginRequest $req): array {
+        return $this->auth->login($req);
+    }
+}
+```
+
+```yaml title="config/application.yml"
+winter:
+    resilience:
+        ratelimit:
+            store: local     # required: where the counts are kept (see below)
+```
+
+On an endpoint the limit is checked by the dispatcher:
+
+- **after** your interceptors' `preHandle()`, so an authentication interceptor has already found the user when the limit counts per user;
+- **before** the request body is read and bound, so a flood of large or broken bodies is refused cheaply. A request with a broken body still counts.
+
+When a request is over the limit, the method does not run and the client gets `429` with the body message `Too many requests` and a `Retry-After` header (seconds). Your interceptors' `afterCompletion()` still runs. The server logs one INFO line naming the limit and what it counts by (for example `answered 429 (rate limit 'login-ip', key source ip)`), never the address or user itself.
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `limit` | - | Calls allowed per window. Required, unless `winter.resilience.ratelimit.limits.<name>.limit` sets it. |
+| `windowSeconds` | `60` | Length of the window. |
+| `name` | `Class::method` | Limits with the same name share one count. Required when a method has more than one `#[RateLimited]`. |
+| `key` | `KeySource::IP` | Whom to count; see below. |
+| `keyHeader`, `keyExpression`, `keyResolver` | `''` | Settings of the `HEADER`, `ARGUMENT` and `CUSTOM` keys. |
+| `cost` | `1` | How many permits one call uses. |
+| `algorithm` | `SLIDING_WINDOW` | Or `TOKEN_BUCKET` (Redis store only), with `burst`. |
+| `store` | `''` | Overrides `winter.resilience.ratelimit.store` for this limit. |
+| `onStoreFailure` | `''` | `local`, `allow` or `deny`; see [When the store is unreachable](#when-the-store-is-unreachable). |
+| `headers` | `true` | Send the `RateLimit` headers on this endpoint's responses. |
+| `onNoRequest` | `'error'` | What an `IP`, `HEADER` or `PRINCIPAL` limit on a service does when it is called outside a request. |
+
+**Several limits on one method.** The attribute is repeatable. Each limit needs its own `name`. They are checked in the order written, and every one must allow the call. The first limit that refuses stops the check, so the limits after it are not charged for a refused call: a client whose address is blocked cannot use up another user's budget.
+
+**On a service method** the limit works the same way, without HTTP: a refused call throws `RateLimitExceededException`. When an endpoint calls that service, the client gets the `429` with `Retry-After`.
+
+```php
+#[Service]
+class ExportService {
+    // At most one export a minute per tenant.
+    #[RateLimited(name: 'export', limit: 1, windowSeconds: 60, key: KeySource::ARGUMENT, keyExpression: '#{tenantId}')]
+    public function export(string $tenantId): void { /* ... */ }
+}
+```
+
+The startup fails with a clear message when a limit cannot work: a limit below 1, a missing `keyHeader`, an `ARGUMENT` key on a controller, two limits with one name but different settings, an unknown `limits.<name>` setting, or no store.
+
+## Choosing the key: IP, header, principal, argument, custom
+
+| `key` | Counts per | Notes |
+| --- | --- | --- |
+| `IP` (default) | client address | Behind a load balancer, set [`trustedProxies`](#client-address-behind-proxies). IPv6 addresses are counted per `/64` network. |
+| `HEADER` | value of `keyHeader`, e.g. an API key | A missing or over-long (over 256 bytes) value counts per address instead, never in one shared bucket. |
+| `PRINCIPAL` | logged-in user | Needs a `PrincipalKeySource` bean; the security module registers one. Anonymous callers count per address. |
+| `ARGUMENT` | a method argument, `keyExpression: '#{tenantId}'` | Services only: on an endpoint the arguments are not bound yet when the limit runs. |
+| `CUSTOM` | what your `RateLimitKeyResolver` returns | Returning `null` or throwing counts per address (logged as a WARN). |
+| `GLOBAL` | everyone together | One count for all callers. |
+
+A `RateLimitKeyResolver` on an endpoint runs before the body is bound. If it reads `getRawBody()`, check the size first.
+
+```php
+#[Component]
+class LoginUserKey implements RateLimitKeyResolver {
+    public function resolve(?HttpRequest $request, array $arguments): ?string {
+        $raw = $request?->getRawBody() ?? '';
+        if (strlen($raw) > 4096) {
+            return null;
+        }
+        $name = json_decode($raw, true)['username'] ?? null;
+        return is_string($name) ? mb_strtolower($name) : null;
+    }
+}
+```
+
+With the [security module](/winter-boot/modules/security) enabled, `PRINCIPAL` works as is: it counts per user (tenant and name) that the security interceptor recognised. Without it, write a `PrincipalKeySource` that returns a stable, non-secret id of the current user, or `null`:
+
+```php
+#[Component]
+class UserKeysImpl implements PrincipalKeySource {
+    public function principalKey(HttpRequest $request): ?string {
+        $user = $request->getAttribute('app.user');   // set by your authentication interceptor
+        return $user?->id;
+    }
+}
+```
+
+Keys are never stored or logged as they are. Winter Boot stores a keyed hash (HMAC-SHA256, 32 hex characters) of the limit name, the key kind and the value. Set `winter.resilience.ratelimit.keySecret` to the same value on every pod; the startup log prints a short fingerprint of it, so pods with different secrets are easy to spot. Changing the secret resets all counts.
+
+**Calls without a request.** A service limit keyed by `IP`, `HEADER` or `PRINCIPAL` that is called from a scheduled job, a task worker or a command has no client to count. By default (`onNoRequest: 'error'`) the call fails with `RateLimitKeyUnavailableException` and an ERROR is logged once. With `onNoRequest: 'global'` all such callers share one count, kept apart from web clients.
+
+## Client address behind proxies
+
+Behind a load balancer or a reverse proxy, every request seems to come from the proxy. The real client address is in the `X-Forwarded-For` header, but any client can write that header. So Winter Boot reads it only when the connection comes from a proxy you trust:
+
+```yaml
+winter:
+    web:
+        trustedProxies: [ 10.0.0.0/8, 192.168.0.0/16 ]   # default [] = never read X-Forwarded-For
+```
+
+- If the connection is not from a listed proxy, the connection's address is the client. A forged header changes nothing.
+- Otherwise the header is read from right to left. Trusted proxies are skipped; the first address that is not a trusted proxy is the client.
+- An entry that is not an address stops the walk at the last trusted proxy. A header longer than 1 KB or with more than 20 entries is ignored.
+- `::ffff:1.2.3.4` is treated as `1.2.3.4`. An entry that is not an address or CIDR stops startup (`WINTER-RATE-0010`).
+
+`HttpRequest::getRemoteAddr()` is unchanged: it is always the connection's address.
+
+## Sliding window or token bucket
+
+**Sliding window** (the default) counts calls in fixed windows and blends in the previous window by how much of it still overlaps. With 100 a minute, 75 calls late in the last minute and 30 so far in this one, a quarter of the way in, the count is 75 × 0.75 + 30 ≈ 86. This avoids the burst at window edges that plain fixed windows allow. Refused calls are not counted, so a client that keeps trying is not locked out longer.
+
+**Token bucket** refills `limit` permits per window evenly and holds at most `burst` (default `limit`). It suits APIs that allow a short burst and then a steady rate. It needs the Redis store; on `local` it stops startup.
+
+## Where limits are stored
+
+The store is where the counts live. There is no default: once any limit exists, startup stops (`WINTER-RATE-0007`) until you choose one, so nobody ships per-pod limits to a cluster by accident.
+
+| `store` | Shared by | Use for |
+| --- | --- | --- |
+| `local` | all workers of **one pod** (a `Swoole\Table` in shared memory) | one pod, development. With 3 pods, a limit of 100 lets a client make up to 300 calls. |
+| `redis` | the **whole cluster** | several pods. Needs the winter-data-redis module (`RedisModule`); it uses the `phpredis.singles` template named in `redis.template` (the first one if empty). One Lua script per check, timed by the Redis server's clock, on one key `wb:rl:{hash}` that expires by itself. |
+| a bean name | what the bean's `scope()` says | your own `RateLimitStore`. |
+
+The `local` table is created when the server starts and is shared by every worker of the pod. Its size comes from `local.maxKeys` (default 100 000 tracked clients, about 13 MB). When it is full, new clients share one extra count per limit, which is still limited, so a flood of new addresses can neither push out tracked clients nor get around the limit; a WARN is logged at most once a minute. Old windows are cleaned up every `local.sweepSeconds` by the first worker.
+
+Each worker also remembers, for a short while, keys the store has just refused (`denyCache`), so a flood from one client does not reach the store every time. It only repeats refusals; it never lets more calls through.
+
+## When the store is unreachable
+
+When a cluster store (Redis) cannot be reached, or answers slower than `redis.slowMs`, `onStoreFailure` decides, per limit or for all:
+
+| `onStoreFailure` | What happens | When to use it |
+| --- | --- | --- |
+| `local` (default) | The same limit is counted on this pod only, so the cluster allows up to pods × limit until the store is back. | Most limits: each pod stays protected and a Redis outage does not become an API outage. |
+| `allow` | Calls are not limited. | Limits that are only about fairness. |
+| `deny` | `503 Service temporarily unavailable` with `Retry-After: 1` (`WINTER-RATE-0002`). | Login, one-time codes, password reset: better no logins for a minute than unlimited guessing. |
+
+After a failure the store is skipped for one second in that worker, so requests do not each wait for a timeout. A WARN with the error class (never the address or key) is logged at most every 30 seconds per worker.
+
+## Response headers
+
+Responses of a limited endpoint carry the headers of the IETF draft `RateLimit` header fields:
+
+```http
+RateLimit-Policy: "login-ip";q=5;w=60, "login-user";q=20;w=3600
+RateLimit: "login-ip";r=3;t=41
+```
+
+`q` is the limit, `w` the window in seconds, `r` the calls left and `t` the seconds until more are allowed, for the limit with the fewest calls left. A limit without a `name` is shown as `"default"`, so class names never reach clients. Turn the headers off with `headers: false` on the attribute or `winter.resilience.ratelimit.headers: none`. A `429` always carries `Retry-After`.
+
+## Global limit
+
+A limit for every request, checked before routing:
+
+```yaml
+winter:
+    resilience:
+        ratelimit:
+            store: local
+            global:
+                enabled: true
+                limit: 2000
+                windowSeconds: 1
+                key: IP              # IP, HEADER (with keyHeader) or GLOBAL; it runs before login, so not PRINCIPAL
+                exclude: [ '^/public/' ]
+```
+
+- Requests to unknown addresses count too, so scanning for pages is limited. A refused request gets `429` before any interceptor runs, like a `404`.
+- Actuator routes (health, info, ...) are never counted, at whatever path you configured them, so health checks keep working under load.
+- `exclude` holds regular expressions matched on the path after the context path, with or without its leading `/`.
+- Calls an MCP tool makes to your REST endpoints inside one `/mcp` request are counted once, as that `/mcp` request.
+
+## Programmatic limits
+
+Framework and module code can declare limits at startup and use them anywhere:
+
+```php
+$registry->register('signup', new RateLimitSpec('signup', 10, 3600), store: 'redis', onStoreFailure: 'deny');
+// later, per call:
+$registry->get('signup')->acquireOrThrow($registry->getIpResolver()->resolve($request));
+```
+
+`register()` works only during startup (for example in a module's `init()`); afterwards it throws. `winter.resilience.ratelimit.limits.<name>` overrides what it declared.
+
+## Swoole notes
+
+- The `local` table lives in shared memory created before the workers start. It survives a worker reload and is cleared by a full restart.
+- Each pod has its own `local` table: pods never see each other's counts.
+- A Redis store call does not block the worker only when `server.swoole.hook_flags` includes TCP hooks (for example `SWOOLE_HOOK_ALL`). Without them, startup logs a WARN.
+
+## Metrics
+
+| Metric | Labels |
+| --- | --- |
+| `ratelimit_requests` | `limiter`, `outcome`: `allowed`, `denied`, `fallback_local`, `store_error_allowed`, `store_error_denied` |
+| `ratelimit_store_fallback` | `limiter`, `policy` |
+
+## Error codes
+
+| Code | When |
+| --- | --- |
+| `WINTER-RATE-0001` | A limit refused the call: `429 Too many requests`. |
+| `WINTER-RATE-0002` | The store is unreachable and `onStoreFailure` is `deny`: `503`. |
+| `WINTER-RATE-0005` | A limit that needs a request was called without one (`onNoRequest: 'error'`). |
+| `WINTER-RATE-0006` | An invalid limit at startup. |
+| `WINTER-RATE-0007` | No store chosen, or the chosen store is not available. |
+| `WINTER-RATE-0010` | An invalid `trustedProxies` entry. |
+
+<Aside type="caution">
+The `local` store counts per pod. If you run several pods behind a load balancer, use the Redis store for limits that protect against abuse, such as logins.
+</Aside>

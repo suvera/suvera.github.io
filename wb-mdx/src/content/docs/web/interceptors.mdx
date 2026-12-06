@@ -338,6 +338,8 @@ Interceptors are grouped by pattern, and groups run in the order their pattern w
   Use `afterCompletion` for cleanup (closing connections, resetting per-request state) because it is the only hook guaranteed to run whether the request succeeded or failed.
 </Aside>
 
+`#[RateLimited]` on an endpoint is checked after every `preHandle()` (2.4+), so an authentication interceptor can supply the user that a per-user limit counts. See [Rate Limiting](/winter-boot/web/rate-limiting).
+
 ## Context path and patterns
 
 Interceptor patterns are matched against the full request path. With a `server.context-path` (say `/api`), a route answers both with and without the prefix (`/api/orders` and `/orders`), but a pattern like `^\/orders` only matches the second. Write authentication patterns that cover both (`'^(\/api)?\/orders'`), otherwise the prefixed URL skips the interceptor.
