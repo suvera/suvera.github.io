@@ -24,7 +24,7 @@ Winter Boot routes requests with PHP 8 attributes. Instead of a central routes f
   An optional name for this mapping, shown in logs and the actuator's mappings endpoint.
 
 - **`consumes`** `array`
-  Media types this handler accepts — for example, `['application/json']`. Requests with any other `Content-Type` are rejected with `400 Bad Request`.
+  Media types this handler accepts — for example, `['application/json']`. Requests with any other `Content-Type` are rejected with `400 Bad Request` (2.4+: `415 Unsupported Media Type` with `winter.web.strictStatusCodes`, see [Problem Details](/winter-boot/web/problem-details#405-and-415-strictstatuscodes)).
 
 - **`produces`** `array`
   Media types this handler returns — for example, `['application/json']`. Informational only: it is listed in the actuator's mappings endpoint but does not set or negotiate the response `Content-Type`.

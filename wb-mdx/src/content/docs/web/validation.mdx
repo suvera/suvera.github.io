@@ -149,6 +149,8 @@ With the default error controller, a validation failure answers:
 }
 ```
 
+With [Problem Details](/winter-boot/web/problem-details) enabled, the same `errors` list is an extension member of an `application/problem+json` body.
+
 Each entry has the field path, its location, a stable machine `code` and the rendered message. The rejected value is never included. When more than `maxErrors` violations are found, the list is cut and the body carries `"truncated": true`.
 
 Codes never change meaning within a major version: `NotNull`, `NotBlank`, `NotEmpty`, `Length`, `Size`, `Range`, `Email`, `Pattern`, `Valid.depth`, `Valid.size`, and the code of each custom constraint.

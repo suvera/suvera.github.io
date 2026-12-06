@@ -607,6 +607,7 @@ Register your implementation under the bean name `errorController`, either as a 
     <?php
 
     use dev\winterframework\core\web\error\ErrorController;
+    use dev\winterframework\core\web\ResponseRenderer;
     use dev\winterframework\stereotype\Component;
     use dev\winterframework\web\http\HttpRequest;
     use dev\winterframework\web\http\HttpStatus;
@@ -615,6 +616,10 @@ Register your implementation under the bean name `errorController`, either as a 
     #[Component('errorController')]
     class MyErrorController implements ErrorController
     {
+        public function __construct(private ResponseRenderer $renderer)
+        {
+        }
+
         public function handleError(
             HttpRequest    $request,
             ResponseEntity $response,
@@ -626,6 +631,8 @@ Register your implementation under the bean name `errorController`, either as a 
                          'error'   => $status->getReasonPhrase(),
                          'message' => $t?->getMessage(),
                      ]);
+            // An error controller writes the response itself.
+            $this->renderer->renderAndExit($response, $request);
         }
     }
     ```
@@ -637,6 +644,7 @@ Register your implementation under the bean name `errorController`, either as a 
     <?php
 
     use dev\winterframework\core\web\error\ErrorController;
+    use dev\winterframework\core\web\ResponseRenderer;
     use dev\winterframework\stereotype\Bean;
     use dev\winterframework\stereotype\Configuration;
 
@@ -644,9 +652,9 @@ Register your implementation under the bean name `errorController`, either as a 
     class AppConfig
     {
         #[Bean('errorController')]
-        public function getErrorController(): ErrorController
+        public function getErrorController(ResponseRenderer $renderer): ErrorController
         {
-            return new MyErrorController();
+            return new MyErrorController($renderer);
         }
     }
     ```
@@ -657,3 +665,9 @@ Register your implementation under the bean name `errorController`, either as a 
 <Aside type="caution">
   Register only one `errorController` bean. Two beans with the same name cause a duplicate-bean exception at startup.
 </Aside>
+
+`handleError()` must render the response, as above: nothing is sent otherwise. Mind what you echo: `$t->getMessage()` of an unexpected exception can carry internal details, so the built-in controller hides it for unexpected exceptions that answer 5xx.
+
+### Problem Details (2.4+)
+
+Set `winter.web.problemdetails.enabled: true` to answer every framework error as RFC 9457 `application/problem+json` instead of the body above. Throw `ErrorResponseException` to send an exact problem of your own. See [Problem Details](/winter-boot/web/problem-details).
