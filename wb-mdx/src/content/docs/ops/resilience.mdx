@@ -3,7 +3,7 @@ title: "Retries and Concurrency Limits"
 sidebar:
   label: "Retry & Concurrency"
   order: 4
-description: "Winter Boot 2.4: retry bean methods with backoff using #[Retryable] and #[Recover], RetryTemplate for code, and per-worker bulkheads with #[ConcurrencyLimit]."
+description: "Winter Boot 2.4: retry bean methods with backoff using #[Retryable] and a fallbackMethod, RetryTemplate for code, and per-worker bulkheads with #[ConcurrencyLimit]."
 ---
 
 import { Aside } from '@astrojs/starlight/components';
@@ -12,17 +12,17 @@ Your app often talks to other systems: a database, a payment service, another AP
 
 This page covers two simple safety tools for that.
 
-**1. Retry: "try again in a moment".** If you call a friend and the line is busy, you do not give up forever. You wait a little and call again, and you wait a bit longer each time. `#[Retryable]` does this for a method: if it fails, Winter Boot calls it again a few times, waiting longer between tries. If it still fails, a backup method (`#[Recover]`) can give a sensible answer instead of an error.
+**1. Retry: "try again in a moment".** If you call a friend and the line is busy, you do not give up forever. You wait a little and call again, and you wait a bit longer each time. `#[Retryable]` does this for a method: if it fails, Winter Boot calls it again a few times, waiting longer between tries. If it still fails, a backup method that you name can give a sensible answer instead of an error.
 
 **2. Concurrency limit: "only so many at once".** A small shop with three counters can serve three customers at a time. If fifty people rush in, everyone waits and the shop jams. `#[ConcurrencyLimit]` sets how many calls of a method may run at the same time. Extra calls are turned away politely and quickly, so one busy feature cannot slow down the whole app.
 
 For example:
 
 ```php
-#[Retryable(maxAttempts: 3)]     // try up to 3 times
+#[Retryable(maxAttempts: 3, fallbackMethod: 'chargeLater')]   // try up to 3 times
 public function charge(Order $o): Receipt { /* call the payment service */ }
 
-#[Recover]                       // used if all 3 tries fail
+// used if all 3 tries fail
 public function chargeLater(Throwable $e, Order $o): Receipt { /* queue it for later */ }
 ```
 
@@ -32,7 +32,7 @@ This helps because:
 - A slow or overloaded part of the app cannot drag everything else down.
 - You add one attribute; you do not write loops, timers or counters yourself.
 
-Winter Boot 2.4 adds retries with backoff for bean methods (`#[Retryable]`, `#[Recover]`, `RetryTemplate`) and a per-worker cap on concurrent calls (`#[ConcurrencyLimit]`). Both need no `@Enable` attribute. The attributes are in `dev\winterframework\resilience\stereotype`.
+Winter Boot 2.4 adds retries with backoff for bean methods (`#[Retryable]` with an optional `fallbackMethod`, `RetryTemplate`) and a per-worker cap on concurrent calls (`#[ConcurrencyLimit]`). Both need no `@Enable` attribute. The attributes are in `dev\winterframework\resilience\stereotype`.
 
 ## Retry a method with #[Retryable] (2.4+)
 
@@ -42,7 +42,6 @@ declare(strict_types=1);
 
 namespace App\Payment;
 
-use dev\winterframework\resilience\stereotype\Recover;
 use dev\winterframework\resilience\stereotype\Retryable;
 use dev\winterframework\stereotype\Service;
 use dev\winterframework\txn\stereotype\Transactional;
@@ -53,12 +52,11 @@ class PaymentService {
     // Every attempt opens and commits (or rolls back) its own transaction.
     #[Transactional]
     #[Retryable(maxAttempts: 4, backoffMs: 300, retryOn: [GatewayTimeoutException::class],
-        noRetryOn: [CardDeclinedException::class])]
+        noRetryOn: [CardDeclinedException::class], fallbackMethod: 'captureFallback')]
     public function capture(string $orderId, int $amountCents): Receipt {
         return $this->gateway->capture($orderId, $amountCents);
     }
 
-    #[Recover]
     protected function captureFallback(GatewayTimeoutException $e, string $orderId, int $amountCents): Receipt {
         $this->outbox->enqueueCaptureLater($orderId, $amountCents);
         return Receipt::pending($orderId);
@@ -66,7 +64,7 @@ class PaymentService {
 }
 ```
 
-When an attempt throws a retryable exception, the method runs again after a delay, up to `maxAttempts` attempts in total. When the last attempt fails, the last exception reaches the caller unchanged (not wrapped), unless a `#[Recover]` method takes it.
+When an attempt throws a retryable exception, the method runs again after a delay, up to `maxAttempts` attempts in total. When the last attempt fails, the last exception reaches the caller unchanged (not wrapped), unless the `fallbackMethod` takes it.
 
 `#[Retryable]` works on `#[Service]` and `#[Component]` methods (public or protected). It is refused at startup on a `#[RestController]` (move the retried logic into a service), on methods with by-reference parameters, and on methods returning `Generator`, `Iterator`, `Traversable` or `iterable` (wrap the code that consumes them in `RetryTemplate`).
 
@@ -85,7 +83,7 @@ Every tuning parameter is optional. A parameter you leave out comes from the nam
 | `retryOn` | `[]` | Exceptions to retry; `[]` = any `\Exception`. |
 | `noRetryOn` | `[]` | Exceptions never retried; wins over `retryOn`. |
 | `policy` | `''` | A named policy from `winter.resilience.retry.policies`. |
-| `recover` | `''` | The name of the `#[Recover]` method to use; `''` = match by type. |
+| `fallbackMethod` | `''` | A method of the same class to run when the retries end; `''` = none. Checked at startup. |
 | `name` | `Class::method` | Label in logs and metrics. |
 
 Invalid values, unknown classes and unknown policies fail at startup.
@@ -153,16 +151,17 @@ class RetryAudit implements RetryListener {
 
 A listener that throws is logged at WARN and never changes the outcome. Listeners are singletons serving every request: keep them stateless. Put each listener in its own file, as the class scan finds one class per file.
 
-## Fall back with #[Recover] (2.4+)
+## Fall back with fallbackMethod (2.4+)
 
-A `#[Recover]` method on the same class runs when the retries of a `#[Retryable]` method end on a retryable exception (attempts used up, time budget spent, or the worker stopping). Its return value becomes the call's result; if it throws, that exception reaches the caller.
+`#[Retryable(fallbackMethod: 'captureFallback')]` names the method that runs when the retries end on a retryable exception (attempts used up, time budget spent, or the worker stopping). Its return value becomes the call's result; if it throws, that exception reaches the caller.
 
-- It is `public` or `protected` and not static. Its first parameter is the exception, typed `\Throwable` or a subclass.
-- Its other parameters are either none, or the retried method's parameters, in order, with compatible types. It then receives the original arguments.
+- It is a method of the class that has `#[Retryable]` or of one of its parents, `public` or `protected`, not static. It needs no attribute. (When that class is abstract, the bean class that extends it may provide the method.)
+- Its first parameter is the exception, typed `\Throwable` or a subclass. It runs only for exceptions of that type; any other exception reaches the caller.
+- Its other parameters are either none, or the retried method's parameters, in order, with compatible types (a variadic parameter stays variadic). It then receives the original arguments; an argument the caller left out arrives with its default value.
 - Its return type must suit the retried method's (`void` only with `void`).
-- Among the matching methods, the one with the most specific exception type wins. Two methods for the same exception type fail at startup. Use `recover: 'methodName'` to pick one explicitly.
-- An exception that is never retried (see above) is not recovered: it reaches the caller.
-- With `winter.resilience.retry.enabled: false`, there is no recovery either.
+- The application refuses to start (`WINTER-RETRY-0006`) when the method is missing, private or static, or does not fit, and the message names both methods. A typo or a rename is caught before the first request.
+- An exception that is never retried (see above) does not reach the fallback: it reaches the caller.
+- With `winter.resilience.retry.enabled: false`, or inside an existing transaction, the method runs once and there is no fallback either.
 
 ## Retries and transactions, locks and caching
 
@@ -254,7 +253,7 @@ The limit is **per worker process**, not cluster-wide: per pod it is `limit × w
 
 - Backoff uses `Swoole\Coroutine::sleep()`: only the waiting coroutine pauses, and other requests of the worker keep running. This works with `hook_flags: 0`. The retried operation itself, such as a PDO query, still blocks the worker under `hook_flags: 0`, as without retries.
 - A retry holds its coroutine, and any pooled connection, while it sleeps. On request paths, set `maxElapsedMs`, and keep it below `server.swoole.max_wait_time`.
-- When a worker is stopping, a retry ends before its next sleep (logged `stopped after attempt n/m: worker is stopping`) and runs `#[Recover]` if there is one. An attempt still running when the worker exits is abandoned.
+- When a worker is stopping, a retry ends before its next sleep (logged `stopped after attempt n/m: worker is stopping`) and runs the `fallbackMethod` if there is one. An attempt still running when the worker exits is abandoned.
 - Concurrency permits live in a `Swoole\Coroutine\Channel` of the worker. Outside coroutines (CLI commands), the limit is a plain counter that never waits.
 
 <Aside type="caution" title="Retry only what is safe to repeat">

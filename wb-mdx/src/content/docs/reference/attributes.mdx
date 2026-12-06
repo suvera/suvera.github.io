@@ -117,8 +117,7 @@ See [Caching](/winter-boot/ops/caching).
 
 | Attribute | Namespace | Purpose |
 | --- | --- | --- |
-| `#[Retryable]` | `dev\winterframework\resilience\stereotype` | Retries a method with backoff; wraps transactions and locks (2.4+). |
-| `#[Recover]` | `dev\winterframework\resilience\stereotype` | Fallback method used when retries are exhausted (2.4+). |
+| `#[Retryable]` | `dev\winterframework\resilience\stereotype` | Retries a method with backoff; wraps transactions and locks; `fallbackMethod` names the method used when the retries end (2.4+). |
 | `#[ConcurrencyLimit]` | `dev\winterframework\resilience\stereotype` | Caps concurrent executions of a method per worker process (2.4+). |
 
 See [Retries and Concurrency Limits](/winter-boot/ops/resilience).

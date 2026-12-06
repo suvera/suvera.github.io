@@ -451,12 +451,7 @@
 <tr>
 <td><code dir="auto">#[Retryable]</code></td>
 <td><code dir="auto">dev\winterframework\resilience\stereotype</code></td>
-<td>Retries a method with backoff; wraps transactions and locks (2.4+).</td>
-</tr>
-<tr>
-<td><code dir="auto">#[Recover]</code></td>
-<td><code dir="auto">dev\winterframework\resilience\stereotype</code></td>
-<td>Fallback method used when retries are exhausted (2.4+).</td>
+<td>Retries a method with backoff; wraps transactions and locks; <code dir="auto">fallbackMethod</code> names the method used when the retries end (2.4+).</td>
 </tr>
 <tr>
 <td><code dir="auto">#[ConcurrencyLimit]</code></td>
