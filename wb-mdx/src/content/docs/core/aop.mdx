@@ -345,6 +345,31 @@ You can create your own AOP attributes using two components: an **attribute clas
   AOP attributes are validated at startup: they are not allowed on constructors, destructors, abstract, private, static, or final methods — a `TypeError` is raised otherwise.
 </Aside>
 
+## Aspect order
+
+All AOP attributes on one method begin in a fixed order, and their `commit()`/`failed()` handlers run in the same order. Since 2.4, an attribute can set its place by implementing `OrderedAopStereoType` (namespace `dev\winterframework\stereotype\aop`) instead of `AopStereoType`:
+
+```php
+#[Attribute(Attribute::TARGET_METHOD)]
+#[StereoTyped]
+class RequirePermission implements OrderedAopStereoType {
+    // ...
+    public function getOrder(): int {
+        return -1000;   // begin before #[Validated] (-100) and #[Transactional] (0)
+    }
+}
+```
+
+Lower orders begin first. Attributes with the same order keep their declaration order. Every attribute that implements only `AopStereoType`, including `#[Transactional]`, `#[Lockable]`, `#[Cacheable]` and your existing guards, has order 0, so existing methods run their aspects exactly as before.
+
+| Order | Attributes |
+| --- | --- |
+| -1000 | security (authorization) attributes |
+| -100 | `#[Validated]` |
+| 0 | everything else, in declaration order |
+
+Give an authorization guard a negative order below -100 so it runs before `#[Validated]`'s custom constraints, which may query data. The order applies on services and on controller endpoints alike.
+
 ## AOP on controllers
 
 In a `#[RestController]`, put AOP attributes only on endpoint methods — the methods marked with `#[GetMapping]`, `#[PostMapping]`, or the other mapping attributes. Those methods run when someone calls their URL, and your advice runs with them.

@@ -584,7 +584,7 @@ CORS is enforced by browsers only. It does not authenticate callers, and it does
 
 ## Error Handling
 
-When a request fails (an unhandled exception, an unknown route, a bad request body), Winter Boot hands it to the `errorController` bean. The built-in `DefaultErrorController` returns a JSON error; to customize the response, implement the `dev\winterframework\core\web\error\ErrorController` interface:
+When a request fails (an unhandled exception, an unknown route, a bad request body), Winter Boot hands it to the `errorController` bean. The built-in `DefaultErrorController` returns a JSON error; for a [validation](/winter-boot/web/validation) failure it adds an `errors` list of fields (2.4+). To customize the response, implement the `dev\winterframework\core\web\error\ErrorController` interface:
 
 ```php
 interface ErrorController

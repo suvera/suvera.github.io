@@ -170,6 +170,20 @@ public function profile(
   `#[RequestParam]` only accepts built-in PHP types (`string`, `int`, `float`, `bool`, or `array` for multi-value headers). For custom classes, use `#[RequestBody]` instead.
 </Aside>
 
+Constraint attributes check the bound value (2.4+). A failure answers 400 with a list of fields:
+
+```php
+use dev\winterframework\validation\constraints\Range;
+
+#[GetMapping(path: '/users')]
+public function list(#[RequestParam(required: false)] #[Range(min: 1, max: 100)] int $limit = 20): array
+{
+    return $this->users->list($limit);
+}
+```
+
+See [Validation](/winter-boot/web/validation).
+
 ## `#[PathVariable]`
 
 `#[PathVariable]` (namespace `dev\winterframework\stereotype\web\PathVariable`) binds a URI template segment — the `{placeholder}` in the path string — to a method parameter. The placeholder name must match the PHP variable name, or you can specify it explicitly via the `name` option. Supported scalar types are `string`, `int`, `float`, and `bool`.
@@ -243,6 +257,10 @@ public function getUser(#[PathVariable] int $id): array
 <Aside type="note">
   Only one `#[RequestBody]` parameter is allowed per handler method. You can freely combine it with `#[PathVariable]` and `#[RequestParam]` parameters in the same method signature.
 </Aside>
+
+### Validation (2.4+)
+
+Constraint attributes such as `#[NotBlank]`, `#[Length]` and `#[Valid]` on the body class's properties are checked after binding, and every violation is answered in one 400 with a list of fields. `#[RequestBody(validationGroups: [...])]` selects validation groups for the endpoint. See [Validation](/winter-boot/web/validation).
 
 ### Single-string-arg constructor fallback
 

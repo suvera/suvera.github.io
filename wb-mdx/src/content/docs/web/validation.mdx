@@ -1,0 +1,315 @@
+---
+title: "Request Validation with Constraint Attributes"
+sidebar:
+  label: "Validation"
+  order: 3
+description: "Validate request bodies, query parameters and path variables in Winter Boot 2.4 with #[NotBlank], #[Length], #[Range], #[Email], #[Pattern], #[Valid], custom constraints and #[Validated] service methods."
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Winter Boot 2.4 validates request input with constraint attributes. Put `#[NotBlank]`, `#[Length]`, `#[Range]` and the other constraints on the properties of a `#[RequestBody]` class, or on `#[RequestParam]` and `#[PathVariable]` parameters. The dispatcher checks them after binding and before your controller runs. Every violation of the request is collected and returned as one `400 Bad Request` with a list of fields. The list never repeats the value the client sent.
+
+Apps that use no constraint attributes behave exactly as before.
+
+## Constraint attributes
+
+All constraints live in `dev\winterframework\validation\constraints` and can be placed on properties and on parameters. Every constraint except `NotNull`, `NotBlank` and `NotEmpty` accepts `null`: combine it with `#[NotNull]` to require a value.
+
+| Attribute | Checks | `null` | Code |
+| --- | --- | --- | --- |
+| `#[NotNull]` | The value is not `null`. An uninitialized typed property counts as `null`. | violation | `NotNull` |
+| `#[NotBlank]` | Not `null` and, for strings, at least one non-whitespace character (Unicode spaces count as whitespace). | violation | `NotBlank` |
+| `#[NotEmpty]` | Not `null`, not `''`, not `[]` and not an empty `Countable`. | violation | `NotEmpty` |
+| `#[Length(min: 0, max: PHP_INT_MAX)]` | String length in characters (UTF-8). Invalid UTF-8 and non-strings are violations. | valid | `Length` |
+| `#[Size(min: 0, max: PHP_INT_MAX)]` | Element count of an array, `ArrayList` or other `Countable`. | valid | `Size` |
+| `#[Range(min: null, max: null)]` | Numeric range, inclusive, for `int`, `float` and numeric strings. Non-numeric values are violations. | valid | `Range` |
+| `#[Email]` | A well-formed address (`FILTER_VALIDATE_EMAIL`) of at most 254 bytes. | valid | `Email` |
+| `#[Pattern('/regex/')]` | The whole value matches the regex. Repeatable. Non-strings are violations. | valid | `Pattern` |
+| `#[Valid]` | Validates the object, or each object in the list, held by the property or parameter. | — | `Valid.depth`, `Valid.size` |
+
+Every constraint also takes `message:` (a template, see [Messages](#messages)) and `groups:` (see [Groups](#groups)).
+
+### Whole-value patterns
+
+`#[Pattern]` always matches the **whole** value. At boot the framework rewrites the regex to `\A(?:…)\z`. Two common mistakes therefore cannot let bad input through:
+
+- In PCRE, `$` also matches before a trailing newline. A plain `preg_match('/^\d{5}$/', "12345\n")` accepts the input; `#[Pattern('/^\d{5}$/')]` rejects it.
+- With alternation, the first branch can match a prefix only. `/a|ab/` on `"abc"` finds `a`; `#[Pattern('/a|ab/')]` rejects `"abc"`.
+
+Your own `^` and `$` anchors are harmless. Bracket delimiters (`{…}`, `(…)`, `[…]`, `<…>`), modifiers (including `x` with trailing comments) and leading PCRE verbs such as `(*UTF)` or `(*LIMIT_MATCH=1000)` work as written. A regex that does not compile fails at boot, naming the field. When matching fails with a PCRE error (backtrack limit, invalid UTF-8 under `/u`), the value is a violation, never a 500.
+
+<Aside type="tip">
+Put `#[Length(max: …)]` before `#[Pattern]` on the same field. Attributes are checked in order, so oversized strings are rejected before the regex runs.
+</Aside>
+
+## Validating request bodies
+
+A `#[RequestBody]` class is validated whenever it, or a class reached through `#[Valid]`, carries a constraint. You do not need `#[Valid]` on the body parameter itself.
+
+```php title="src/Dto/CreateUserRequest.php"
+<?php
+declare(strict_types=1);
+
+namespace App\Dto;
+
+use dev\winterframework\stereotype\JsonProperty;
+use dev\winterframework\validation\constraints\Email;
+use dev\winterframework\validation\constraints\Length;
+use dev\winterframework\validation\constraints\NotBlank;
+use dev\winterframework\validation\constraints\Pattern;
+use dev\winterframework\validation\constraints\Range;
+use dev\winterframework\validation\constraints\Size;
+use dev\winterframework\validation\constraints\Valid;
+
+class Address {
+    #[JsonProperty] #[NotBlank] #[Length(max: 120)]
+    public string $street = '';
+
+    #[JsonProperty(name: 'zip')] #[Pattern('/^\d{5}$/', message: 'must be 5 digits')]
+    public ?string $zipCode = null;
+}
+
+class CreateUserRequest {
+    #[JsonProperty] #[NotBlank] #[Length(min: 3, max: 32)] #[Pattern('/^[a-z0-9_]+$/')]
+    public string $username;
+
+    #[JsonProperty] #[NotBlank] #[Email]
+    public string $email;
+
+    #[JsonProperty] #[Range(min: 13, max: 130)]
+    public ?int $age = null;
+
+    #[JsonProperty(listClass: Address::class)] #[Size(min: 1, max: 5)] #[Valid]
+    public array $addresses = [];
+}
+```
+
+```php title="src/Controller/UserController.php"
+#[PostMapping(path: '/users')]
+public function create(#[RequestBody] CreateUserRequest $req): ResponseEntity {
+    return ResponseEntity::created('/users/' . $this->users->create($req));
+}
+```
+
+- Field names in the response are the JSON names (`zip`, not `zipCode`). With an alias list, the first alias is used.
+- Properties of parent classes and traits are included. Properties are read through reflection; getters are never called.
+- XML bodies are validated too, with PHP property names as field names.
+- A `#[RequestBody] string $raw` parameter is checked against its own constraints, for example `#[Length(max: 65536)]`.
+- Binding errors come first: a missing required property or a wrong type still answers the same 400 as before, and validation runs only on a body that could be bound.
+
+## Validating query parameters and path variables
+
+Constraints on `#[RequestParam]` and `#[PathVariable]` parameters check the value after it was cast to the parameter type. When an optional parameter is absent, its default value is checked.
+
+```php
+#[GetMapping(path: '/users')]
+public function list(
+    #[RequestParam(required: false)] #[Range(min: 1, max: 100)] int $limit = 20,
+    #[RequestParam(required: false)] #[Pattern('/^[a-z_]+$/')] string $sort = 'id'
+): array {
+    return $this->users->list($limit, $sort);
+}
+
+#[GetMapping(path: '/users/{id}')]
+public function get(#[PathVariable] #[Range(min: 1)] int $id): array {
+    return $this->users->get($id);
+}
+```
+
+The `in` of a violation names where the value came from: `query` (source `request` or `get`), `post`, `cookie`, `header`, `path` or `body`.
+
+<Aside>
+Since 2.4, path variables are cast to their declared type before the call, with or without constraints. A `bool` path variable now receives `false` for `/false` (it received `true`), and an `int` path variable above `PHP_INT_MAX` answers 400 instead of 500. `int`, `float` and `string` values are unchanged; `/orders/007` still binds `7`.
+</Aside>
+
+## Nested objects and lists (`#[Valid]`)
+
+Nested objects are validated only through `#[Valid]`. On a property holding an object, the object is validated. On an array, `ArrayList` or other list, each object element is validated. Scalars in lists are not checked element by element.
+
+Paths use dots and indices: `addresses[0].zip`. Indices are positions counted by the framework. When a JSON object is used as a map (`{"home": {...}}`), its elements are reported as `addresses[*]`, so a key chosen by the client never appears in a response or a log.
+
+An object reached twice in one validation (a cycle) is checked once.
+
+## The 400 response
+
+With the default error controller, a validation failure answers:
+
+```json
+{
+  "timestamp": "2026-12-06T10:00:00Z",
+  "status": 400,
+  "message": "Bad Request",
+  "error": "Validation failed",
+  "errors": [
+    {"field": "username", "in": "body", "code": "Length", "message": "length must be between 3 and 32"},
+    {"field": "email", "in": "body", "code": "Email", "message": "must be a well-formed email address"},
+    {"field": "addresses[0].zip", "in": "body", "code": "Pattern", "message": "must be 5 digits"}
+  ]
+}
+```
+
+Each entry has the field path, its location, a stable machine `code` and the rendered message. The rejected value is never included. When more than `maxErrors` violations are found, the list is cut and the body carries `"truncated": true`.
+
+Codes never change meaning within a major version: `NotNull`, `NotBlank`, `NotEmpty`, `Length`, `Size`, `Range`, `Email`, `Pattern`, `Valid.depth`, `Valid.size`, and the code of each custom constraint.
+
+### Messages
+
+Messages are templates. `{min}` and `{max}` are replaced with the attribute's own arguments and `{name}` with the field path. There is no placeholder for the rejected value, and a literal `{value}` stays as written. The default message of `#[Pattern]` does not show the regex.
+
+```php
+#[Length(min: 3, max: 32, message: '{name} needs {min} to {max} characters')]
+```
+
+## Groups
+
+A constraint without `groups:` belongs to the `Default` group (`Groups::DEFAULT`). HTTP validation checks `Default`. To check other groups on one endpoint, list them on the body parameter:
+
+```php
+class UserForm {
+    #[NotBlank]
+    public ?string $email = null;
+
+    #[NotBlank(groups: ['create'])]
+    public ?string $password = null;
+}
+
+#[PostMapping(path: '/users')]
+public function create(#[RequestBody(validationGroups: ['Default', 'create'])] UserForm $form): array { /* ... */ }
+```
+
+The groups apply to all of the endpoint's constraints. A constraint runs when any of its groups is selected. There are no group sequences.
+
+## When validation runs
+
+Validation runs in two phases, split by what a constraint can do:
+
+1. **Built-in constraints** (the eight attributes above, plus `#[Valid]` cascades) run right after binding, before `ControllerInterceptor::preHandle()`, AOP aspects, transactions and locks. They are pure CPU with no I/O, so a malformed request never opens a transaction or takes a lock.
+2. **Custom constraints** run after `ControllerInterceptor::preHandle()` and after the endpoint's AOP aspects began, immediately before the method. A custom constraint may query the database ("username taken"), so it never runs for a caller that an authorization aspect would deny. A violation here fails exactly like an exception thrown by the method's first statement: `#[Transactional]` rolls back and `#[Lockable]` releases.
+
+App-level `HandlerInterceptor`s (where authentication usually lives) run before both phases.
+
+A client can get two rounds of 400: first the format errors, then, once the format is valid, the custom ones such as "is already taken".
+
+<Aside>
+The built-in phase reports field names and limits before controller-level authorization. That is the API's public input contract and matches what binding errors already do. If even your input format is sensitive, authenticate in a `HandlerInterceptor`, which runs first.
+</Aside>
+
+## Custom constraints
+
+Extend `AbstractConstraint`, implement `isValid()` and `getCode()`, and make the class a property/parameter attribute:
+
+```php title="src/Validation/UsernameAvailable.php"
+<?php
+declare(strict_types=1);
+
+namespace App\Validation;
+
+use App\Repository\UserRepository;
+use Attribute;
+use dev\winterframework\validation\ConstraintContext;
+use dev\winterframework\validation\constraints\AbstractConstraint;
+
+#[Attribute(Attribute::TARGET_PROPERTY | Attribute::TARGET_PARAMETER)]
+final class UsernameAvailable extends AbstractConstraint {
+    public function __construct(string $message = 'is already taken', array $groups = []) {
+        parent::__construct($message, $groups);
+    }
+
+    public function isValid(mixed $value, ConstraintContext $ctx): bool {
+        if ($value === null) {
+            return true;
+        }
+        /** @var UserRepository $repo */
+        $repo = $ctx->getApplicationContext()->beanByClass(UserRepository::class);
+        return !$repo->existsByUsername((string)$value);
+    }
+
+    public function getCode(): string {
+        return 'UsernameAvailable';
+    }
+}
+```
+
+- The value reaches only `isValid()`, which returns a boolean. The code and the message cannot depend on the value, so it is never echoed.
+- `ConstraintContext` gives `getApplicationContext()`, `getRoot()` (the body, or the method arguments), `getOwner()` (the object whose property is checked) and `getPath()`.
+- The code must match `^[A-Z][A-Za-z0-9]{0,31}(\.[a-z][A-Za-z0-9]{0,31})?$` and must not reuse a built-in code. Both are checked at boot.
+- One constraint instance serves every request in the worker: keep it stateless.
+- A constraint that throws makes the request fail with 500, logged like any server error. Throwing a 4xx `HttpRestException` on purpose passes it through.
+
+<Aside type="caution">
+A custom constraint that does database I/O blocks the whole worker when `server.swoole.hook_flags` is `0` (the default), like any PDO call. With `SWOOLE_HOOK_ALL` it yields to other requests. Use pooled connections from your beans, never a connection kept in a field.
+</Aside>
+
+## Custom error controllers
+
+A custom `errorController` bean receives the `ConstraintViolationException` as `$t`. It must render `$t->getViolations()` itself (each is a `ConstraintViolation` with public `field`, `in`, `code` and `message`, and serializes to JSON). Only the default error controller adds the `errors` list on its own.
+
+```php
+if ($t instanceof \dev\winterframework\validation\ConstraintViolationException) {
+    $body['errors'] = $t->getViolations();
+}
+```
+
+## Validating service methods (`#[Validated]`)
+
+`#[Validated]` (namespace `dev\winterframework\stereotype\validation`) checks the arguments of a `#[Service]` or `#[Component]` method against its parameter constraints and `#[Valid]` cascades, before the method body runs. Built-in and custom constraints run together.
+
+```php
+#[Service]
+class TransferService {
+    #[Validated]
+    #[Transactional]
+    public function transfer(
+        #[Pattern('/^[A-Z]{2}\d{20}$/')] string $iban,
+        #[Range(min: 0.01)] float $amount
+    ): void {
+        // ...
+    }
+}
+```
+
+- **Default (`clientError: false`)**: a violation throws `MethodConstraintViolationException`. It is a contract error of the caller, not of the client. Through a controller it answers 500 without detail, so internal parameter names never reach clients. It is logged at WARNING with `Class::method` and `field:code` pairs.
+- **`#[Validated(clientError: true)]`**: a violation throws `ConstraintViolationException`, a 400 with the field list (`in: "param"`, `field` = parameter name). Use it for services that receive client data directly.
+- **`groups:`** selects validation groups, like on `#[RequestBody]`.
+- **Order.** `#[Validated]` begins at order -100 (`OrderedAopStereoType`), wherever it is declared: after security aspects (lower orders) and before `#[Transactional]`, `#[Lockable]` and `#[Cacheable]` (order 0). A violation therefore never opens a transaction or takes a lock.
+- **Custom guards.** A guard attribute of your own that implements only `AopStereoType` has order 0 and begins **after** `#[Validated]`, so custom constraints run before it. Implement `OrderedAopStereoType` with an order below -100 to make it run first. See [AOP](/winter-boot/core/aop).
+- On a `#[RestController]` method, `#[Validated]` is redundant (the dispatcher validates already). Boot logs a warning and the attribute does nothing. A `#[Validated]` method without constrained parameters also logs a boot warning.
+
+### MCP service tools
+
+For `#[McpTool]` service methods, use `#[Validated(clientError: true)]`. The model then gets a tool error listing the fields to fix, for example `Validation failed: iban: has an invalid format`. The same happens with the default `clientError: false` when the `#[Validated]` method is the tool method itself, since its parameters are the tool's arguments. A violation from a deeper internal service stays an internal error. For REST tools the model receives the 400 body with its `errors` list.
+
+### The `Validator` bean
+
+The `Validator` bean (`dev\winterframework\validation\Validator`) can be autowired to validate any object yourself:
+
+```php
+#[Autowired]
+private Validator $validator;
+
+$violations = $this->validator->validate($dto);   // ConstraintViolation[], [] when valid
+$this->validator->assertValid($dto);              // throws ConstraintViolationException (400)
+```
+
+## Limits
+
+Configure under `winter.web.validation` in `application.yml`:
+
+```yaml
+winter:
+    web:
+        validation:
+            enabled: true        # automatic validation of request bodies and parameters
+            maxErrors: 50        # violations reported per request; the rest are dropped ("truncated": true)
+            maxDepth: 16         # #[Valid] nesting depth; deeper adds a "Valid.depth" violation
+            maxElements: 10000   # list elements visited per validation; beyond adds "Valid.size"
+```
+
+`enabled: false` turns automatic HTTP validation off. `#[Validated]` and the `Validator` bean keep working. Every limit fails closed: an overrun is a violation, never a silent pass.
+
+Failures are counted by the Prometheus counter `http_validation_failures` with labels `path` (route template), `method`, `phase` (`builtin` or `custom`) and `code`. Each rejected request also logs one DEBUG line with the field paths and codes, never the values.
+
+## Relation to `#[JsonProperty(validate:)]`
+
+`#[JsonProperty(validate: [...])]` keeps working as before. It runs during binding and stops at the first error. Constraint attributes run after binding and report every violation. If both are present and the binding check fails, the client sees only the binding error.
