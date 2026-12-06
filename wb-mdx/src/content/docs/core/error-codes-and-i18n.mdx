@@ -126,4 +126,6 @@ public function init(ApplicationContext $ctx, ApplicationContextData $ctxData): 
 }
 ```
 
+The modules shipped with Winter Boot already do this: winter-modules 2.4 uses `REDIS`, `MEMC`, `KAFKA`, `S3`, `SQS`, `OSRCH` and `DTCE` (registered in `init()`), plus `SAML` and `SCIM` for the two libraries; winter-doctrine uses `DOCTR`. winter-modules 2.4 needs winter-boot 2.4.
+
 The catalog is frozen at startup, after the modules and the application enums are registered and before the server starts; a later `register()` throws `LogicException`. In a test, `ErrorCodeAssert::assertCatalog([RedisError::class], ['REDIS'])` (namespace `dev\winterframework\test\error`) checks an enum without booting.
