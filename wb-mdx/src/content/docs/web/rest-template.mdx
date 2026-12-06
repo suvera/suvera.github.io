@@ -212,7 +212,9 @@ Two tokens come ready-made: [`WebSocketSession::beginWork()`](/winter-boot/web/w
 
 ## Transports and testing
 
-`RestTemplate` delegates I/O to a `RestClientTransport`. The default transport picks its engine at runtime: Swoole's coroutine HTTP client inside a coroutine, cURL when available, plain PHP streams otherwise — so the same bean works from request handlers, CLI commands, and tests. Streaming calls need a transport that also implements `StreamingRestClientTransport` (the default one does); with any other transport `exchangeStream()` still works, but the whole body arrives as one chunk.
+`RestTemplate` delegates I/O to a `RestClientTransport`. The default transport picks its engine at runtime: Swoole's coroutine HTTP client inside a coroutine, cURL when available, plain PHP streams otherwise — so the same bean works from request handlers, CLI commands, and tests.
+
+No engine follows redirects: a `3xx` is returned to you like any other status, so headers such as `Authorization` are never re-sent to the host a redirect points to. Before 2.4 the plain-PHP stream engine followed up to 20 redirects and re-sent every header; the coroutine client and cURL never did. Streaming calls need a transport that also implements `StreamingRestClientTransport` (the default one does); with any other transport `exchangeStream()` still works, but the whole body arrives as one chunk.
 
 Unit tests should inject a fake transport instead of touching the network:
 

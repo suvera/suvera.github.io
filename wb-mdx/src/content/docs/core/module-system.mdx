@@ -39,10 +39,19 @@ class MyCustomModule implements WinterModule {
 ```
 
 - **`init()`** `void`
-  Called during the **module loading** phase. Use this hook to register beans, validate configuration, and verify required PHP extensions are present.
+  Called during the **module loading** phase. Use this hook to register beans, validate configuration, and verify required PHP extensions are present. `init()` runs before the application's `WebMvcConfigurer`, so interceptors and argument resolvers a module adds here (`$ctxData->getInterceptorRegistry()->addInterceptor(...)`, `->addArgumentResolver(...)`) run before the application's own (2.4+).
 
 - **`begin()`** `void`
   Called after **all modules are loaded** and the application context is fully ready. Use this hook to open connections, start background processes, or subscribe to events.
+
+### Attributes that need your module (2.4+)
+
+A module that ships its own attributes can mark them so they are never ignored silently:
+
+- `dev\winterframework\stereotype\RequiresModuleStereoType`: `public static function requiredModule(): string` returns your module class. When an application class or method carries the attribute and that module is not an enabled entry of `modules:`, startup fails naming the attribute, the method and the module (`WINTER-ATTR-0092`). Without this, the attribute would do nothing, because a module's namespace is only scanned when the module is enabled.
+- `dev\winterframework\stereotype\aop\RequiresBeanStereoType` (a marker for method attributes): startup fails when the attribute sits on a method of a class that is not a bean (`WINTER-ATTR-0090`), or on a `#[RestController]` method without a request mapping (`WINTER-ATTR-0091`), where AOP advice never runs.
+
+`winter.stereotypes.allowInert: ['Vendor\Module\ClassName']` turns the "module not enabled" failure into one WARN per attribute. It is honoured only when the boot profile (`#[WinterBootApplication(profile: ...)]`) is `dev` or `test`; with any other profile, or none, startup fails (`WINTER-ATTR-0093`).
 
 ## The `#[Module]` Attribute
 

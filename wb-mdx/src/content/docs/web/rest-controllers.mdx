@@ -131,7 +131,41 @@ $req->hasAttribute('tenantId');
 $req->removeAttribute('tenantId');
 ```
 
-They live on the request object, so concurrent requests in the same worker never see each other's values. Names starting with `winter.` are reserved for the framework (the tracing span is `winter.otel.span`).
+They live on the request object, so concurrent requests in the same worker never see each other's values. Names starting with `winter.` are reserved for the framework (the tracing span is `winter.otel.span`; the matched route and routing path are `winter.web.route` and `winter.web.routingPath`, see [Route attributes](/winter-boot/web/interceptors#route-attributes-24)).
+
+### Custom parameter types (2.4+)
+
+Besides `HttpRequest` and `ResponseEntity`, an endpoint can take any class-typed parameter without an attribute when a `HandlerArgumentResolver` (namespace `dev\winterframework\core\web`) supplies it. The Security module uses this to inject the caller's `Principal`.
+
+```php
+use dev\winterframework\core\web\HandlerArgumentResolver;
+
+final class TenantResolver implements HandlerArgumentResolver {
+    public function supports(\ReflectionNamedType $type): bool {
+        return $type->getName() === Tenant::class;
+    }
+
+    public function resolve(HttpRequest $request, ResponseEntity $response, \ReflectionParameter $parameter): mixed {
+        $tenant = $request->getAttribute('tenant');          // set by your interceptor
+        if (!$tenant instanceof Tenant) {
+            throw new HttpRestException(HttpStatus::$UNAUTHORIZED, 'Unauthorized');
+        }
+        return $tenant;
+    }
+}
+
+// in your WebMvcConfigurer::addInterceptors()
+$registry->addArgumentResolver(new TenantResolver());
+
+// in a controller
+#[GetMapping(path: '/orders')]
+public function list(Tenant $tenant): array { /* ... */ }
+```
+
+- The first resolver whose `supports()` returns true supplies the value. Parameters with `#[RequestParam]`, `#[PathVariable]` or `#[RequestBody]` are bound as before and never reach a resolver.
+- An `HttpRestException` thrown by `resolve()` is answered with its status (401 above). Without a resolver for the type, the parameter stays unbound and the request is answered 400, as before 2.4.
+- One resolver object serves every request: keep per-request state on the request, not in fields.
+- [MCP service tools](/winter-boot/web/mcp-tools#tool-arguments) leave a resolver-supplied parameter out of the tool's arguments and inject it per call. Register resolvers in `WebMvcConfigurer` or in a module's `init()`, because tools are derived at startup right after both.
 
 To call another service as the same user, forward the request's cookies with `$req->getCookieHeader()`, which rebuilds the `Cookie` header from the parsed cookies. Under Swoole, `getFirstHeader('Cookie')` is `null`, because Swoole moves cookies out of the headers.
 

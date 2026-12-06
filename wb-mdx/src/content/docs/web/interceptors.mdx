@@ -294,6 +294,8 @@ if ($request instanceof \dev\winterframework\web\http\InternalHttpRequest) {
 
 When multiple interceptors are registered, they run in **registration order** for `preHandle` and in **reverse registration order** for `postHandle` and `afterCompletion`.
 
+Interceptors are grouped by pattern, and groups run in the order their pattern was first registered; within a group, interceptors run in registration order. A module registers its interceptors in its `init()`, which runs before your `WebMvcConfigurer`, so a module's interceptor runs before yours (2.4+, pinned by a test). Modules listed earlier under `modules:` run first. The Security module relies on this to authenticate before any app interceptor runs.
+
 <Steps>
 
 1. **HandlerInterceptor::preHandle**
@@ -335,6 +337,33 @@ When multiple interceptors are registered, they run in **registration order** fo
 ## Context path and patterns
 
 Interceptor patterns are matched against the full request path. With a `server.context-path` (say `/api`), a route answers both with and without the prefix (`/api/orders` and `/orders`), but a pattern like `^\/orders` only matches the second. Write authentication patterns that cover both (`'^(\/api)?\/orders'`), otherwise the prefixed URL skips the interceptor.
+
+To match the path the route was found by instead, read the **routing path** in `preHandle()` (2.4+): `DispatcherServlet::routingPathOf($request)` returns it without the context path and the query, with repeated slashes collapsed and one leading `/`, so `/api//orders/7?x=1` is `/orders/7`. Percent-encoding is not decoded, as routing does not decode it either. Security rules match this string.
+
+## Route attributes (2.4+)
+
+Before the first interceptor runs, the dispatcher sets these request attributes (constants on `dev\winterframework\core\web\DispatcherServlet`):
+
+| Attribute | Constant | Value |
+| --- | --- | --- |
+| `winter.web.route` | `ATTR_ROUTE` | the matched route (`MatchedRequestMapping`: `getMapping()` is the endpoint's `RequestMapping`, with its bean class and method). Not set on a WebSocket handshake |
+| `winter.web.routingPath` | `ATTR_ROUTING_PATH` | the routing path described above, on every request |
+| `winter.web.websocket.path` | `ATTR_WEBSOCKET_PATH` | the routing path, on WebSocket handshakes only |
+
+```php
+use dev\winterframework\core\web\DispatcherServlet;
+use dev\winterframework\core\web\MatchedRequestMapping;
+
+public function preHandle(HttpRequest $request, ResponseEntity $response): bool {
+    $route = $request->getAttribute(DispatcherServlet::ATTR_ROUTE);
+    if ($route instanceof MatchedRequestMapping) {
+        $method = $route->getMapping()->getRefOwner();   // the endpoint method
+    }
+    return true;
+}
+```
+
+An unknown path answers 404 before any interceptor runs, so `winter.web.route` is always set in `preHandle()` of an HTTP request.
 
 ## WebSocket handshakes and streamed responses
 

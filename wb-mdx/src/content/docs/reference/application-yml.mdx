@@ -229,7 +229,9 @@ modules:
       configFile: kafka-config.yml
 ```
 
-Modules are loaded in order. Documented in [The Module System](/winter-boot/core/module-system).
+Modules are loaded in order; a module's `init()` interceptors run before the application's, in this order. Documented in [The Module System](/winter-boot/core/module-system).
+
+`winter.stereotypes.allowInert` (2.4+, optional): a list of module classes whose attributes may appear in application code while the module is not enabled; each logs a WARN instead of failing startup. Honoured only in a `dev` or `test` boot profile. Default `[]`. Documented in [Attributes that need your module](/winter-boot/core/module-system#attributes-that-need-your-module-24).
 
 ### Logging (separate file)
 

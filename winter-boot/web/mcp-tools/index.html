@@ -163,6 +163,11 @@
 <td>not an argument</td>
 <td>injected</td>
 </tr>
+<tr>
+<td>service parameter a <a href="/winter-boot/web/rest-controllers#custom-parameter-types-24"><code dir="auto">HandlerArgumentResolver</code></a> supplies (2.4+)</td>
+<td>not an argument</td>
+<td>the resolver, from the caller’s <code dir="auto">/mcp</code> request; a 401 or 403 it throws is a denied call</td>
+</tr>
 </tbody>
 </table>
 <p>Unknown arguments are rejected. Header and cookie parameters are never shown to the model: they are part of the caller’s identity, and the values of the <code dir="auto">/mcp</code> request are used.</p>

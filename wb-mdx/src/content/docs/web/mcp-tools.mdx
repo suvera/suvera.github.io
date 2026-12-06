@@ -93,6 +93,7 @@ Anything else (static, private or abstract methods, other classes, controller me
 | `HttpRequest`, `ResponseEntity` | not an argument | the dispatcher |
 | service method parameter | argument; required when it has no default and isn't nullable | tool arguments |
 | service `HttpRequest`, `McpToolContext` | not an argument | injected |
+| service parameter a [`HandlerArgumentResolver`](/winter-boot/web/rest-controllers#custom-parameter-types-24) supplies (2.4+) | not an argument | the resolver, from the caller's `/mcp` request; a 401 or 403 it throws is a denied call |
 
 Unknown arguments are rejected. Header and cookie parameters are never shown to the model: they are part of the caller's identity, and the values of the `/mcp` request are used.
 
