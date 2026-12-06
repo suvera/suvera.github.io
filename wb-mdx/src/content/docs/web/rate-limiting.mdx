@@ -253,10 +253,14 @@ $registry->get('signup')->acquireOrThrow($registry->getIpResolver()->resolve($re
 | --- | --- |
 | `WINTER-RATE-0001` | A limit refused the call: `429 Too many requests`. |
 | `WINTER-RATE-0002` | The store is unreachable and `onStoreFailure` is `deny`: `503`. |
+| `WINTER-RATE-0004` | [Load shedding](/winter-boot/ops/load-shedding) refused the request: `503`. |
 | `WINTER-RATE-0005` | A limit that needs a request was called without one (`onNoRequest: 'error'`). |
 | `WINTER-RATE-0006` | An invalid limit at startup. |
 | `WINTER-RATE-0007` | No store chosen, or the chosen store is not available. |
 | `WINTER-RATE-0010` | An invalid `trustedProxies` entry. |
+| `WINTER-RATE-0011` | Load shedding is on without `server.swoole.hook_flags`. |
+
+To refuse requests when a pod is overloaded, whoever sends them, see [Load Shedding](/winter-boot/ops/load-shedding).
 
 <Aside type="caution">
 The `local` store counts per pod. If you run several pods behind a load balancer, use the Redis store for limits that protect against abuse, such as logins.

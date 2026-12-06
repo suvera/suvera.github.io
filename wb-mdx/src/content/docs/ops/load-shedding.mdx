@@ -1,0 +1,86 @@
+---
+title: "Load Shedding"
+sidebar:
+  label: "Load Shedding"
+  order: 5
+description: "Winter Boot 2.4: when a pod is overloaded, refuse some requests at once with 503 and Retry-After, so the requests it does accept still get fast answers."
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Picture a small café with one cook. On a quiet day every order is ready in five minutes. On a busy day the queue grows, and soon every order takes an hour, including the ones already waiting. A sensible café puts up a sign, "full, please come back later", so the people inside still get their food quickly.
+
+Load shedding is that sign. When the pod's CPU is nearly used up and a worker already has more requests running than it has shown it can finish on time, Winter Boot refuses new requests at once with `503 Service Unavailable` and `Retry-After: 1`. The requests already accepted keep their speed, and the load balancer or the client tries again a moment later, often on another pod.
+
+It is off by default. Turn it on in `application.yml`:
+
+```yaml
+server:
+    swoole:
+        hook_flags: SWOOLE_HOOK_ALL   # required, see below
+winter:
+    resilience:
+        shedding:
+            enabled: true
+```
+
+## When a request is refused
+
+Both must be true:
+
+- the pod's CPU is above `cpuThreshold` (in permille of the CPU the pod may use), or a request was refused on high CPU less than `coolOffMs` ago;
+- this worker has more requests in flight than its recent history says it can serve. The estimate is the most requests the worker finished in one slice of the last `windowSeconds`, times the lowest average response time of a slice (the BBR method used by Kratos).
+
+The check runs before routing, before interceptors and before any other limit, so a refused request costs almost nothing. It is never applied:
+
+- to actuator routes, at any path (health and readiness probes keep answering, so Kubernetes does not restart a busy pod);
+- to paths matching `exclude`;
+- to MCP tool calls inside an `/mcp` request, which was already checked;
+- during the first `windowSeconds` after a worker starts, while it has no history.
+
+## Settings
+
+```yaml
+winter:
+    resilience:
+        shedding:
+            enabled: false
+            cpuThreshold: 800      # permille, 0..1000
+            windowSeconds: 10
+            buckets: 100           # slices of the window
+            coolOffMs: 1000
+            exclude: []            # regular expressions on the routing path
+```
+
+Invalid values stop startup with `WINTER-RATE-0006`.
+
+## Coroutine hooks are required
+
+Without `server.swoole.hook_flags`, a worker that waits for a database or another service blocks completely, so it never runs two requests at once and the check could never fire. Turning shedding on with `hook_flags` unset or `0` stops startup with `WINTER-RATE-0011`. With hooks that miss some of your calls (for example no PDO hook), startup logs a WARN: shedding only sees the concurrency the hooks allow.
+
+## How CPU is measured
+
+CPU is pod-wide. It is read from the cgroup (v2 `cpu.stat` and `cpu.max`, or v1 `cpuacct.usage` and `cpu.cfs_quota_us`), so a container limit of 2 CPUs means 1000 permille at 2 CPUs; without a cgroup it falls back to `/proc/stat` of the host. Worker 0 samples it every 250 ms into shared memory and smooths it (each sample counts 5%). If worker 0 is stuck in a long request, other workers sample it themselves.
+
+The in-flight count and the history are per worker: the worker is what queues. A streamed response stays in flight until the stream ends. Requests that are never shed (actuator routes, `exclude` paths) are not counted either.
+
+Refused requests are not logged one by one, since an overloaded pod may refuse thousands a second: count them with `load_shed_requests`.
+
+## Metrics, logs and errors
+
+| Metric | Labels |
+| --- | --- |
+| `load_shed_requests` | `route` (the route template, or `unmatched`) |
+
+| Event | Level |
+| --- | --- |
+| `Load shedding on: cpu > 800 permille ...` at startup | INFO |
+| `Load shedding on worker 1234: cpu 912 permille, in flight 14 > 9` when a worker starts refusing | WARN |
+| `Load shedding stopped on worker 1234` | INFO |
+| `Load shedding cannot read the CPU ...` at startup, when no CPU source exists (nothing is then shed) | WARN |
+
+A refused request answers `503` with `Retry-After: 1` and the code `WINTER-RATE-0004`.
+
+<Aside type="tip" title="Shedding or rate limits?">
+A [rate limit](/winter-boot/web/rate-limiting) is a fixed rule per client, whatever the load. Shedding reacts to load, whoever sends it. They work together: shedding runs first, then the global rate limit.
+</Aside>

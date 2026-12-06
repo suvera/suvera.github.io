@@ -186,6 +186,13 @@ winter:
                 windowSeconds: 1
                 key: IP
                 exclude: []
+        shedding:                 # optional, 2.4+
+            enabled: false
+            cpuThreshold: 800
+            windowSeconds: 10
+            buckets: 100
+            coolOffMs: 1000
+            exclude: []
 ```
 
 - `application.name`, `application.id`, `application.version`: service identity, shown in the startup banner and available from `ApplicationContext`.
@@ -211,6 +218,7 @@ winter:
 - `resilience.circuitbreaker.store` (2.4+): where `#[CircuitBreaker]` state lives. `local` (every worker of **this pod** shares one state) is the only store in this release. No default: required once any breaker exists, else startup stops (`WINTER-RATE-0007`). Documented in [Circuit Breaker](/winter-boot/ops/circuit-breaker#where-the-state-lives).
 - `resilience.circuitbreaker.maxBreakers` (2.4+): the most breakers an app may declare; more stop startup. Default `256`.
 - `resilience.circuitbreaker.instances.<name>.*` (2.4+): overrides the settings of the breaker with that name (`mode`, `failureRateThreshold`, `slowCallRateThreshold`, `slowCallMs`, `slidingWindowSeconds`, `minimumCalls`, `openSeconds`, `halfOpenCalls`, `halfOpenMaxSeconds`, `adaptiveK`, `store`), and declares it when no attribute uses the name. Unknown keys stop startup. Documented in [Circuit Breaker](/winter-boot/ops/circuit-breaker#settings-in-applicationyml).
+- `resilience.shedding.*` (2.4+): load shedding, off by default. `enabled` (`false`), `cpuThreshold` (pod CPU in permille, `800`), `windowSeconds` (`10`), `buckets` (`100`), `coolOffMs` (`1000`), `exclude` (regular expressions on the routing path, `[]`). Needs `server.swoole.hook_flags`, else startup stops (`WINTER-RATE-0011`). Documented in [Load Shedding](/winter-boot/ops/load-shedding).
 - `resilience.concurrencyLimit.limits.<name>` (2.4+): overrides the limit of the `#[ConcurrencyLimit]` with that name, per worker. Documented in [Concurrency limits](/winter-boot/ops/resilience#limit-concurrency-with-concurrencylimit-24).
 - `web.trustedProxies` (2.4+): CIDRs or addresses of your load balancers and proxies. `X-Forwarded-For` is read for the client address only when the connection comes from one of them, right to left, skipping trusted hops. Default `[]` = never read. An invalid entry stops startup (`WINTER-RATE-0010`). Documented in [Rate Limiting](/winter-boot/web/rate-limiting#client-address-behind-proxies).
 - `resilience.ratelimit.store` (2.4+): where `#[RateLimited]` counts live: `local` (all workers of **this pod only**), `redis` (the **whole cluster**, needs winter-data-redis) or the name of a `RateLimitStore` bean. No default: required once any limit exists, else startup stops (`WINTER-RATE-0007`). Documented in [Rate Limiting](/winter-boot/web/rate-limiting#where-limits-are-stored).
