@@ -208,6 +208,9 @@ winter:
 - `resilience.retry.default.*` (2.4+): the values `#[Retryable]` parameters and `RetryTemplate` use when nothing else sets them: `maxAttempts` (3), `backoffMs` (200), `multiplier` (2.0), `maxBackoffMs` (5000), `jitter` (0.1), `maxElapsedMs` (0 = no budget), `retryOn` ([] = any `\Exception`), `noRetryOn` (merged into every policy). Invalid values fail at boot. Documented in [Retries](/winter-boot/ops/resilience#parameters).
 - `resilience.retry.policies.<name>.*` (2.4+): named policies with the same keys, used by `#[Retryable(policy: '<name>')]`. Documented in [Retries](/winter-boot/ops/resilience#named-policies).
 - `resilience.retry.maxAttemptsCap` (2.4+): the highest `maxAttempts` allowed anywhere, default `20`. Documented in [Retries](/winter-boot/ops/resilience#parameters).
+- `resilience.circuitbreaker.store` (2.4+): where `#[CircuitBreaker]` state lives. `local` (every worker of **this pod** shares one state) is the only store in this release. No default: required once any breaker exists, else startup stops (`WINTER-RATE-0007`). Documented in [Circuit Breaker](/winter-boot/ops/circuit-breaker#where-the-state-lives).
+- `resilience.circuitbreaker.maxBreakers` (2.4+): the most breakers an app may declare; more stop startup. Default `256`.
+- `resilience.circuitbreaker.instances.<name>.*` (2.4+): overrides the settings of the breaker with that name (`mode`, `failureRateThreshold`, `slowCallRateThreshold`, `slowCallMs`, `slidingWindowSeconds`, `minimumCalls`, `openSeconds`, `halfOpenCalls`, `halfOpenMaxSeconds`, `adaptiveK`, `store`), and declares it when no attribute uses the name. Unknown keys stop startup. Documented in [Circuit Breaker](/winter-boot/ops/circuit-breaker#settings-in-applicationyml).
 - `resilience.concurrencyLimit.limits.<name>` (2.4+): overrides the limit of the `#[ConcurrencyLimit]` with that name, per worker. Documented in [Concurrency limits](/winter-boot/ops/resilience#limit-concurrency-with-concurrencylimit-24).
 - `web.trustedProxies` (2.4+): CIDRs or addresses of your load balancers and proxies. `X-Forwarded-For` is read for the client address only when the connection comes from one of them, right to left, skipping trusted hops. Default `[]` = never read. An invalid entry stops startup (`WINTER-RATE-0010`). Documented in [Rate Limiting](/winter-boot/web/rate-limiting#client-address-behind-proxies).
 - `resilience.ratelimit.store` (2.4+): where `#[RateLimited]` counts live: `local` (all workers of **this pod only**), `redis` (the **whole cluster**, needs winter-data-redis) or the name of a `RateLimitStore` bean. No default: required once any limit exists, else startup stops (`WINTER-RATE-0007`). Documented in [Rate Limiting](/winter-boot/web/rate-limiting#where-limits-are-stored).
@@ -256,7 +259,7 @@ List of multi-tenant datasources, each with a `name` and a `providerClass` imple
 
 ### `management`
 
-Actuator endpoints: `management.endpoints.enabled` (global switch) and `management.endpoint.<name>.enabled` / `.path` per endpoint. Documented in [Actuator](/winter-boot/ops/actuator).
+Actuator endpoints: `management.endpoints.enabled` (global switch) and `management.endpoint.<name>.enabled` / `.path` per endpoint (2.4 adds `circuitbreakers`). Documented in [Actuator](/winter-boot/ops/actuator).
 
 ### `modules`
 

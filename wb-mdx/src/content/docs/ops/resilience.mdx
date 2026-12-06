@@ -32,6 +32,8 @@ This helps because:
 - A slow or overloaded part of the app cannot drag everything else down.
 - You add one attribute; you do not write loops, timers or counters yourself.
 
+To stop calling a dependency that keeps failing, see [Circuit Breaker](/winter-boot/ops/circuit-breaker); to cap how often clients may call, see [Rate Limiting](/winter-boot/web/rate-limiting).
+
 Winter Boot 2.4 adds retries with backoff for bean methods (`#[Retryable]` with an optional `fallbackMethod`, `RetryTemplate`) and a per-worker cap on concurrent calls (`#[ConcurrencyLimit]`). Both need no `@Enable` attribute. The attributes are in `dev\winterframework\resilience\stereotype`.
 
 ## Retry a method with #[Retryable] (2.4+)

@@ -62,6 +62,7 @@ Setting `management.endpoints.enabled: false` (or omitting it entirely) disables
 | `health` | `/health` | Aggregated health status from all `#[HealthInformer]` beans. Answers HTTP 503 when the status is `DOWN` or `OUT_OF_SERVICE`, otherwise 200. |
 | `info` | `/info` | Application information contributed by `#[InfoInformer]` beans. |
 | `mappings` | `/mappings` | Lists all registered HTTP route mappings. |
+| `circuitbreakers` | `/circuitbreakers` | Read-only state of every `#[CircuitBreaker]` (2.4+; see [Circuit Breaker](/winter-boot/ops/circuit-breaker#actuator)). |
 | `scheduledtasks` | `/scheduledtasks` | Lists every `#[Scheduled]` task with its next and last run (see [below](#scheduled-tasks-endpoint)). |
 | `prometheus` | `/prometheus` | Prometheus metrics, including `http_request_duration` labeled by route template (e.g. `/users/{id}`) and method, recorded from each worker's first request. |
 | `heapdump` | `/heapdump` | Lists the server's processes (master, workers, task processes) with PID and memory details. |

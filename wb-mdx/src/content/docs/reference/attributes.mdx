@@ -119,6 +119,7 @@ See [Caching](/winter-boot/ops/caching).
 | --- | --- | --- |
 | `#[Retryable]` | `dev\winterframework\resilience\stereotype` | Retries a method with backoff; wraps transactions and locks; `fallbackMethod` names the method used when the retries end (2.4+). |
 | `#[ConcurrencyLimit]` | `dev\winterframework\resilience\stereotype` | Caps concurrent executions of a method per worker process (2.4+). |
+| `#[CircuitBreaker]` | `dev\winterframework\resilience\stereotype` | Stops calling a failing dependency for a while: refuses calls with 503 or runs a fallback, then tests it with a few trial calls (2.4+). See [Circuit Breaker](/winter-boot/ops/circuit-breaker). |
 | `#[RateLimited]` | `dev\winterframework\resilience\stereotype` | Limits calls per client address, user, header, argument or custom key; endpoints answer 429; per pod or cluster-wide (2.4+). See [Rate Limiting](/winter-boot/web/rate-limiting). |
 
 See [Retries and Concurrency Limits](/winter-boot/ops/resilience).

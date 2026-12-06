@@ -1,0 +1,170 @@
+---
+title: "Circuit Breaker"
+sidebar:
+  label: "Circuit Breaker"
+  order: 4
+description: "Winter Boot 2.4: stop calling a failing dependency for a while with #[CircuitBreaker], answer 503 with Retry-After or a fallback, and test it again with a few trial calls."
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Your app calls other systems: a payment service, a stock service, another team's API. When one of them breaks, every call to it waits and then fails. Your users wait for nothing, and the broken service gets even more work while it is trying to recover.
+
+A circuit breaker works like the fuse box in a house. When too many calls fail, it "trips": for a while, calls are refused at once, without trying, and your app answers quickly ("try again in 30 seconds") or uses a backup answer. After the pause it lets a few test calls through. If they work, everything goes back to normal; if not, it waits again.
+
+```php
+use dev\winterframework\resilience\stereotype\CircuitBreaker;
+
+#[Service]
+class StockClient {
+    #[CircuitBreaker(name: 'stock', fallbackMethod: 'unknownStock')]
+    public function inStock(string $sku): bool { /* call the stock service */ }
+
+    // used while the breaker is open, and when a call fails
+    public function unknownStock(Throwable $e, string $sku): bool {
+        return true;   // let the order through; the warehouse checks later
+    }
+}
+```
+
+This helps because:
+
+- Users get an answer at once instead of waiting for a call that will fail.
+- A broken service gets a rest instead of a flood of calls.
+- It notices on its own when the service is healthy again.
+
+`#[CircuitBreaker]` (2.4+) goes on a service method that calls a dependency. It needs no `@Enable` attribute, but a store must be chosen in `application.yml`:
+
+```yaml
+winter:
+    resilience:
+        circuitbreaker:
+            store: local
+```
+
+## The three states
+
+| State | What happens |
+| --- | --- |
+| `CLOSED` | Calls run. Their outcomes are counted over the last `slidingWindowSeconds` (in 10 slices). |
+| `OPEN` | Calls are refused at once with `CallNotPermittedException` (503, `Retry-After`), or the fallback runs. Lasts `openSeconds`. |
+| `HALF_OPEN` | Up to `halfOpenCalls` trial calls run; others are refused. When all trials are back, it closes if fewer than `failureRateThreshold` percent failed (and, with `slowCallMs`, few enough were slow); otherwise it opens again. |
+
+The breaker opens when at least `minimumCalls` calls are in the window and `failureRateThreshold` percent of them failed, or, with `slowCallMs` set, `slowCallRateThreshold` percent took `slowCallMs` or longer. Closing starts with an empty window.
+
+A trial call that never reports back (its worker was recycled mid-call) cannot keep the breaker half-open forever: after `halfOpenMaxSeconds` it opens again. Trials that all came back keep it half-open until enough calls arrive, however quiet the dependency is.
+
+## Parameters
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `name` | required | Methods with the same name share one breaker, and must use the same settings. |
+| `mode` | `THRESHOLD` | Or `ADAPTIVE` (see below). |
+| `failureRateThreshold` | `50` | Percent of failed calls that opens it. |
+| `slowCallMs` | `0` | A call this slow or slower counts as slow; `0` turns slow tracking off. |
+| `slowCallRateThreshold` | `100` | Percent of slow calls that opens it. |
+| `slidingWindowSeconds` | `60` | How far back calls are counted. |
+| `minimumCalls` | `20` | Fewer calls than this never open it. |
+| `openSeconds` | `30` | How long it stays open. |
+| `halfOpenCalls` | `5` | Trial calls after the pause. |
+| `halfOpenMaxSeconds` | `0` | How long trials may take; `0` means the larger of `openSeconds`, twice `slowCallMs`, and 10 s. |
+| `adaptiveK` | `1.5` | `ADAPTIVE` only. |
+| `recordOn` | `[]` | Exceptions that count as failures; `[]` means every `\Exception`. |
+| `ignoreOn` | `[]` | Exceptions that count as neither success nor failure. |
+| `fallbackMethod` | `''` | A method of the same bean, as for [`#[Retryable]`](/winter-boot/ops/resilience#fall-back-with-fallbackmethod-24). |
+| `store` | `''` | Overrides `winter.resilience.circuitbreaker.store` for this breaker. |
+
+## Which exceptions count
+
+- A normal return is a success.
+- Any `\Error` is a failure. Any other exception is a failure when `recordOn` is empty, or when it matches `recordOn`; with `recordOn` set, others are ignored.
+- Ignored, never counted: `ignoreOn`, client errors (a 4xx `HttpRestException`, such as validation or security refusals), a 4xx from `RestTemplate` except 408 and 429, a cancelled call, and refusals by other protections (`#[RateLimited]`, `#[ConcurrencyLimit]`, another breaker). They say nothing about the dependency's health. Listing `HttpClientErrorException` in `recordOn` makes remote 4xx answers count.
+
+Ignored exceptions always reach the caller.
+
+## Fallback
+
+`fallbackMethod` names a public or protected method of the same bean. Its first parameter is the exception type it handles, followed by nothing or the same parameters as the protected method. It runs:
+
+- when the breaker refuses a call (`CallNotPermittedException`);
+- when a call fails, unless a `#[Retryable]` on the same method is retrying it.
+
+While `#[Retryable]` retries the call, a failure goes back to the retry instead, so the retries are not cut short by the fallback. When the retry does not run (switched off with `winter.resilience.retry.enabled: false`, skipped inside a transaction, or `maxAttempts: 1`), the fallback runs as usual. Use `#[Retryable(fallbackMethod: ...)]` for the end of the retries. A refused call is never retried.
+
+A fallback whose first parameter is `CallNotPermittedException` runs only while the breaker refuses calls; real failures still reach the caller.
+
+## With retries
+
+`#[Retryable]` (order -500) wraps `#[CircuitBreaker]` (order -400), so every attempt passes the breaker and is counted. Once the breaker opens, the next attempt is refused and the retry stops.
+
+```php
+#[Retryable(maxAttempts: 3)]
+#[CircuitBreaker(name: 'payments', minimumCalls: 10)]
+public function charge(Order $o): Receipt { /* ... */ }
+```
+
+## Adaptive mode
+
+`ADAPTIVE` never opens completely. Each call is refused with a probability that grows as failures outnumber successes, using the client-side throttling formula from Google's SRE book: `max(0, (requests - adaptiveK x successes) / (requests + 1))` over the window, where refused calls count as requests. Nothing is refused while fewer than `minimumCalls` calls are in the window. It reacts smoothly and suits busy dependencies.
+
+## Settings in application.yml
+
+```yaml
+winter:
+    resilience:
+        circuitbreaker:
+            store: local          # required once any breaker exists
+            maxBreakers: 256
+            instances:
+                payments:          # overrides #[CircuitBreaker(name: 'payments')]
+                    failureRateThreshold: 40
+                    openSeconds: 20
+management:
+    endpoint:
+        circuitbreakers:
+            enabled: true          # GET <management path>/circuitbreakers
+```
+
+A name listed under `instances` but used by no attribute still gets a breaker, for code that asks for one:
+
+```php
+#[Autowired]
+private CircuitBreakerRegistry $breakers;
+
+$this->breakers->get('payments')->execute(fn() => $this->gateway->charge($order));
+```
+
+`get()` of a name that was not declared at startup throws `CircuitBreakerException` (`WINTER-RATE-0009`).
+
+## Where the state lives
+
+With `store: local`, every worker of a pod shares one state: one pod's failures open the breaker for all of its workers. Each pod decides on its own, so with three pods each one trips after its own failures. A cluster-wide store is planned; in this release `local` is the only store, and any other value stops startup.
+
+The state is kept in shared memory created when the server starts (`Swoole\Atomic` and `Swoole\Table`), so breaker names are fixed at startup.
+
+## Startup checks
+
+Startup stops with a clear message (`WINTER-RATE-0008`) for a breaker on a controller (put it on the service the controller calls), an invalid value, a method returning a `Generator` or other lazy `iterable` (its failures would happen after the breaker has finished), a missing or unfit fallback method, one name with two different settings, or more breakers than `maxBreakers`; and with `WINTER-RATE-0007` when no store is chosen.
+
+## Actuator
+
+`management.endpoint.circuitbreakers.enabled: true` adds a read-only `GET /circuitbreakers` listing each breaker's state, scope, calls in the window, failure and slow-call rates and its main settings. It has no write routes. Like every actuator endpoint it is not protected by default: guard it with an interceptor in production.
+
+## Metrics and logs
+
+| Metric | Labels |
+| --- | --- |
+| `circuitbreaker_calls` | `name`, `outcome`: `success`, `failure`, `slow`, `ignored`, `not_permitted`, `fallback` |
+| `circuitbreaker_transitions` | `name`, `from`, `to` |
+
+| Event | Level |
+| --- | --- |
+| `Circuit 'payments' CLOSED -> OPEN (failure rate 62%, slow 0% of 41 calls, scope pod)` | WARN |
+| `Circuit 'payments' HALF_OPEN -> CLOSED (...)` | INFO |
+| `Circuit breakers: payments (...)` at startup | INFO |
+
+A refused call answers `503` with `Retry-After` (the seconds until trials start) and the code `WINTER-RATE-0003`. The breaker name is never put in the response.
+
+<Aside type="tip" title="Where to put it">
+Put the breaker on the method that talks to the dependency, not on the controller. One breaker per dependency is usually right: give the methods that call the same service the same `name`.
+</Aside>
