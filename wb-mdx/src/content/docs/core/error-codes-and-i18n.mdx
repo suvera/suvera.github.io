@@ -7,10 +7,34 @@ description: "Winter Boot 2.4 gives framework exceptions a stable error code suc
 
 import { Aside } from '@astrojs/starlight/components';
 
+## What is this?
+
+When something goes wrong, an app writes an **error message** like *"No endpoint for GET /orders"*. Messages are written for people, so they can change: someone may fix a typo or reword a sentence in the next version.
+
+Programs, alerts and dashboards cannot rely on wording that may change. They need a fixed label.
+
+**An error code is that fixed label**, a short name that never changes, such as `WINTER-WEB-0001`. Think of the number on a bus. The words on the front ("City Centre", "Centre via Park") may change, but bus **42** is always bus 42. If you wait for bus 42, you never miss it.
+
+### Reading a code
+
+`WINTER-WEB-0001` has three parts:
+
+- `WINTER`: the error comes from the Winter Boot framework itself.
+- `WEB`: the part of the framework, here the web layer (like the street name).
+- `0001`: which error in that part (like the house number).
+
+### Why it helps
+
+- An alert can say "tell me when `WINTER-PDBC-0007` happens" (no database connection), and it keeps working after an upgrade.
+- Support teams can search for one exact code instead of guessing at wording.
+- You can give **your own** errors codes the same way, for example `SHOP-ORDER-0001`.
+
+## How it works
+
 Winter Boot 2.4 gives framework errors a stable code, such as `WINTER-WEB-0001` for an unknown route. Exception messages are written for humans and may change between versions; codes stay the same once a version ships, so dashboards, alerts and clients can match on them. You can define codes for your own exceptions the same way.
 
 <Aside>
-In 2.4 the codes are attached to exceptions (`getWinterErrorCode()`). So far only routing, binding, problem-details, validation, retry, concurrency-limit, around-aspect and [scheduling](/winter-boot/async/scheduling#error-codes-24) errors have specific codes; other framework errors still report their area's `…-0000` placeholder until they are classified. Response bodies, log lines and translated messages do not carry codes yet. Exception messages, HTTP statuses and response bodies are unchanged.
+In 2.4 every framework error carries a specific code (`getWinterErrorCode()`): each throw site and each exception class has its own, and a test in the framework keeps it that way. Response bodies, log lines and translated messages do not carry codes yet. Exception messages, HTTP statuses and response bodies are unchanged.
 </Aside>
 
 ## Error codes (2.4+)

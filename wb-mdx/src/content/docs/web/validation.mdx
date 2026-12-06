@@ -8,6 +8,36 @@ description: "Validate request bodies, query parameters and path variables in Wi
 
 import { Aside } from '@astrojs/starlight/components';
 
+## What is this?
+
+When someone sends data to your app (a sign-up form, an order, a search), the data can be wrong. A name can be empty, an age can be `-5`, an email can be missing its `@`.
+
+**Validation means checking the data before you use it.** Think of a librarian who looks at your library card before handing you a book. If the card is fine, you get the book. If something is wrong, the librarian tells you exactly what to fix, and no book leaves the shelf.
+
+In Winter Boot you do not write those checks by hand. You put a small label (an *attribute*) next to each field that says the rule, for example "this must not be blank" or "this must be between 1 and 120". Winter Boot reads the labels and checks every request for you.
+
+### A tiny example
+
+```php
+class SignUp {
+    #[NotBlank]          // the name must be filled in
+    public string $name;
+
+    #[Range(min: 1, max: 120)]   // the age must be a sensible number
+    public int $age;
+}
+```
+
+If a client sends `{"name": "", "age": 300}`, your code is never called. Instead the client gets one clear answer listing both problems: the name is blank and the age is out of range. If the data is fine, your code runs as usual.
+
+### Why it helps
+
+- Your code only ever sees good data, so it stays short and simple.
+- Clients learn about **every** mistake at once, not one at a time.
+- The rules sit right next to the fields, so anyone can read them.
+
+## How it works
+
 Winter Boot 2.4 validates request input with constraint attributes. Put `#[NotBlank]`, `#[Length]`, `#[Range]` and the other constraints on the properties of a `#[RequestBody]` class, or on `#[RequestParam]` and `#[PathVariable]` parameters. The dispatcher checks them after binding and before your controller runs. Every violation of the request is collected and returned as one `400 Bad Request` with a list of fields. The list never repeats the value the client sent.
 
 Apps that use no constraint attributes behave exactly as before.

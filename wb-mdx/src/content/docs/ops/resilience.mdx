@@ -8,6 +8,34 @@ description: "Winter Boot 2.4: retry bean methods with backoff using #[Retryable
 
 import { Aside } from '@astrojs/starlight/components';
 
+## What is this?
+
+Your app often talks to other systems: a database, a payment service, another API. Sometimes they hiccup for a moment. A call fails, but the same call one second later would have worked.
+
+This page covers two simple safety tools for that.
+
+**1. Retry: "try again in a moment".** If you call a friend and the line is busy, you do not give up forever. You wait a little and call again, and you wait a bit longer each time. `#[Retryable]` does this for a method: if it fails, Winter Boot calls it again a few times, waiting longer between tries. If it still fails, a backup method (`#[Recover]`) can give a sensible answer instead of an error.
+
+**2. Concurrency limit: "only so many at once".** A small shop with three counters can serve three customers at a time. If fifty people rush in, everyone waits and the shop jams. `#[ConcurrencyLimit]` sets how many calls of a method may run at the same time. Extra calls are turned away politely and quickly, so one busy feature cannot slow down the whole app.
+
+### A tiny example
+
+```php
+#[Retryable(maxAttempts: 3)]     // try up to 3 times
+public function charge(Order $o): Receipt { /* call the payment service */ }
+
+#[Recover]                       // used if all 3 tries fail
+public function chargeLater(Throwable $e, Order $o): Receipt { /* queue it for later */ }
+```
+
+### Why it helps
+
+- Short hiccups no longer turn into errors for your users.
+- A slow or overloaded part of the app cannot drag everything else down.
+- You add one attribute; you do not write loops, timers or counters yourself.
+
+## How it works
+
 Winter Boot 2.4 adds retries with backoff for bean methods (`#[Retryable]`, `#[Recover]`, `RetryTemplate`) and a per-worker cap on concurrent calls (`#[ConcurrencyLimit]`). Both need no `@Enable` attribute. The attributes are in `dev\winterframework\resilience\stereotype`.
 
 ## Retry a method with #[Retryable] (2.4+)
