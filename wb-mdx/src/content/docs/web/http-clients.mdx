@@ -199,7 +199,21 @@ The implementation of each interface is a generated PHP file, written once in th
 | `winter.http.clients.proxyDir` | Absolute directory for the files. Default a private directory under the system temp directory. It must be owned by the user running the server and not writable by others. |
 | `winter.http.clients.proxyMode` | `auto` (default): write a file when it is missing or out of date. `always`: write every time. `pregenerated`: never write; a missing or different file stops startup. |
 
-The default directory is under `/tmp`, which works in most containers. With a read-only root filesystem, point `proxyDir` at a writable volume (for example a Kubernetes `emptyDir`) and keep `auto`. `pregenerated` suits a directory that an earlier run with `auto` already filled and that you ship as is; a command that generates the files without starting the application is not in this release.
+The default directory is under `/tmp`, which works in most containers. With a read-only root filesystem, either point `proxyDir` at a writable volume (for example a Kubernetes `emptyDir`) and keep `auto`, or generate the files while building the image and run with `pregenerated`:
+
+```dockerfile
+RUN php vendor/bin/winter-http-proxies.php --app 'App\MyApplication' -c /app/config -o /app/var/http-proxies
+```
+
+```yaml title="application.yml (in the image)"
+winter:
+    http:
+        clients:
+            proxyDir: /app/var/http-proxies
+            proxyMode: pregenerated
+```
+
+The command starts the application without beginning modules, building eager beans or connecting anywhere, writes one file per client into `-o` (readable by every user, writable only by their owner) and ends. `-o` must be the `proxyDir` the image runs with. `-c` must name a config directory that exists in the image at build time, and `${...}` placeholders in client URLs must resolve there; the generated code itself does not depend on any configuration value. In `pregenerated` mode the directory may belong to root, so an image built as root can run as another user. Run the command again whenever an interface or the framework version changes: a file that differs from what the running code generates stops startup.
 
 ## Testing
 
@@ -217,5 +231,4 @@ A call with no queued answer fails with `WINTER-HTTPCL-0030`.
 
 ## Not in this release
 
-- `auth.type: relay` (forwarding the caller's token) needs the security module's token relay, and the `apiVersion` keys need API versioning. Both stop startup rather than send a call without them.
-- A command to generate the classes without starting the application (see [Generated classes](#generated-classes)).
+`auth.type: relay` (forwarding the caller's token) needs the security module's token relay, and the `apiVersion` keys need API versioning. Both stop startup rather than send a call without them.
