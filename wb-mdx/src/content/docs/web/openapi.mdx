@@ -1,0 +1,302 @@
+---
+title: "OpenAPI 3.1 Documents"
+sidebar:
+  label: "OpenAPI"
+  order: 11
+description: "Winter Boot 2.4 generates an OpenAPI 3.1 document from your controllers: serve it as JSON or YAML, get one document per API version, and export it in CI to generate TypeScript clients."
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Think of a restaurant menu. It lists every dish, what goes into it and what it costs, so guests can order without walking into the kitchen. An OpenAPI document is the menu of your API. It lists every endpoint, the parameters it takes, the body it expects and the answers it gives. Other programs read it to build clients, tests and documentation sites.
+
+Winter Boot already knows all of this from your controllers: the routes, the PHP types of parameters and bodies, and your PHPDoc. Turn the feature on and it writes the menu for you:
+
+```yaml title="application-dev.yml"
+winter:
+  openapi:
+    enabled: true
+```
+
+Now `GET /openapi.json` (and `/openapi.yaml`) answers with an [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.0) document:
+
+```json
+{
+  "openapi": "3.1.0",
+  "info": { "title": "shop", "version": "1.0.0" },
+  "paths": {
+    "/orders/{id}": {
+      "get": {
+        "tags": ["Order"],
+        "summary": "Get one order.",
+        "operationId": "orderGet",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 0 } }
+        ],
+        "responses": {
+          "200": { "description": "OK", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OrderView" } } } },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    }
+  }
+}
+```
+
+This helps because:
+
+- The document always matches the code: it is generated from the routes the server really has.
+- Front-end teams generate typed clients from it (`openapi-typescript`, `openapi-generator`).
+- A CI step can fail the build when the committed document is out of date.
+
+The feature is new in Winter Boot 2.4 and **off by default**: with no `winter.openapi` block nothing is registered. The types live in `dev\winterframework\openapi` and the attributes in `dev\winterframework\stereotype\openapi`.
+
+## Quick start (2.4+)
+
+1. Enable it where you want it, usually only in development and test profiles:
+
+   ```yaml title="application-dev.yml"
+   winter:
+     openapi:
+       enabled: true
+       title: Shop API          # default: winter.application.name
+       description: Orders and products
+   ```
+
+2. Describe what types can't say with PHPDoc and attributes:
+
+   ```php
+   use dev\winterframework\stereotype\openapi\ApiResponse;
+   use dev\winterframework\stereotype\openapi\Tag;
+
+   #[RestController]
+   #[Tag('orders', 'Order operations')]
+   class OrderController {
+       /**
+        * Get one order.
+        *
+        * Reads the order and its lines.
+        *
+        * @param int $id the order id
+        */
+       #[GetMapping(path: '/orders/{id}')]
+       #[ApiResponse(200, type: OrderView::class)]
+       public function get(#[PathVariable] int $id): ResponseEntity { /* ... */ }
+   }
+   ```
+
+3. Open `http://localhost:8080/openapi.json?pretty`, or point any OpenAPI viewer at it.
+
+<Aside type="caution">
+The document lists every route of the application. Enable it in production only behind authentication: it passes through your `HandlerInterceptor`s like any route, so an interceptor on the path `^openapi` protects it.
+</Aside>
+
+## What is derived
+
+### Operations
+
+Every route from the route registry becomes one operation per path and HTTP method, sorted by path and then method, so the output is stable and diffable.
+
+- The **summary** is the PHPDoc summary, and the **description** is the PHPDoc text after it (before the first `@` tag).
+- The **tag** is the controller's `#[Tag]`, otherwise the class short name without `Controller`.
+- The **operationId** is the class name (without `Controller`, `Service` or `Component`) plus the method name: `orderGet` in the default `camel` style, `order_get` with `operationIdStyle: snake`, or `get` with `method`. A method mapped to several paths or HTTP methods keeps the id on its first operation, and the others get `_<method>` (then `_<n>`). Two methods with the same id stop startup (`WINTER-OPENAPI-0003`).
+- A mapping without methods (every method) is documented as GET, POST, PUT, PATCH and DELETE.
+- `#[Operation(deprecated: true)]` or PHP's `#[\Deprecated]` marks the operation deprecated.
+- The actuator, MCP and the OpenAPI routes themselves are left out (`includeInternal: true` adds the first two). So are `#[Operation(hidden: true)]` methods and paths matching `excludePaths`.
+- `server.context-path` is not part of the paths. It becomes `servers[0].url` unless you configure `servers`.
+
+### Parameters
+
+| Source | OpenAPI | Schema |
+|---|---|---|
+| `#[PathVariable]` | `in: path`, always required | `int`: `{type: integer, minimum: 0}`, `float`: `{type: number, minimum: 0}`, `bool`, or a string with the route's own pattern |
+| `#[RequestParam]` (`request`, `get`) | `in: query` | from the PHP type, `default` from the default value |
+| `#[RequestParam(source: 'header')]` | `in: header` | an `array` parameter is `{type: array, items: string}` |
+| `#[RequestParam(source: 'cookie')]` | `in: cookie` | |
+| `#[RequestParam(source: 'post')]` | a property of an `application/x-www-form-urlencoded` body | |
+
+Descriptions come from `@param`, and `#[Param(description:, example:, deprecated:)]` wins over them. A `required` request parameter stays required even when the PHP parameter has a default, because the server answers 400 without it.
+
+Defaults are never published for secrets. A parameter marked `#[\SensitiveParameter]`, or whose name looks like a credential (`authorization`, `cookie`, `token`, `secret`, `password`, `api-key`...), gets no `default` and no `example`, and a sensitive string gets `format: password`.
+
+### Request bodies
+
+- `#[RequestBody] string` is `text/plain` (or each `consumes` type).
+- `#[RequestBody] SomeDto` is described with its JSON names (`#[JsonProperty]`), `listClass` and required properties, exactly as the server binds it. Without `consumes` it lists the four types the server parses: JSON, form, multipart and XML.
+
+### Validation constraints
+
+[Validation](/winter-boot/web/validation) constraints in the default group become schema keywords, on DTO properties and on parameters:
+
+| Constraint | Keywords |
+|---|---|
+| `NotNull` | adds the property to `required`, removes `null` from the type |
+| `NotBlank` | `required`, `minLength: 1`, `pattern: "\S"` |
+| `NotEmpty` | `required`, `minLength: 1` or `minItems: 1` |
+| `Length(min, max)` | `minLength`, `maxLength` |
+| `Size(min, max)` | `minItems`, `maxItems` |
+| `Range(min, max)` | `minimum`, `maximum` |
+| `Email` | `format: email`, `maxLength: 254` |
+| `Pattern(regex)` | `pattern: "^(?:…)$"`, only when the regex reads the same in JavaScript (no lookbehind, possessive or atomic groups, `\A`/`\z`, inline flags) |
+
+A `Pattern` that JavaScript can't read is left out of the document; the server still enforces it. A custom constraint adds nothing unless it also implements `dev\winterframework\schema\SchemaConstraintContributor`.
+
+### Responses
+
+The success response comes from the return type:
+
+| Return type | Documented response |
+|---|---|
+| `void` | `200` without content |
+| `string`, `int`, `float`, `bool` | `text/plain` |
+| `array` with a `@return` type (`list<...>`, `array{...}`) | `application/json` with that schema |
+| `array` without `@return` | `application/json`, any value (and a DEBUG line at startup) |
+| `ResponseEntity`, a `JsonSerializable` class | `application/json`, any value: describe it with `#[ApiResponse]` |
+| `StreamingResponseEntity` | `application/octet-stream` |
+| `SplFileInfo` | `application/octet-stream` with `Content-Disposition` |
+| `View` | `text/html` |
+| any other class | any value, and a startup WARNING: Winter Boot does not render such an object as JSON |
+
+Error responses are added for you (turn off with `defaultErrorResponses: false`): `400` when the operation has parameters or a body, `404` when its path has variables, `415` with `winter.web.strictStatusCodes` and `consumes`, and `500` always. They describe the body your error controller really sends: `{timestamp, status, message, error}` (plus the validation field list), or `application/problem+json` with [Problem Details](/winter-boot/web/problem-details). With your own `errorController` bean these responses are left out, because the framework can't know its body; register an `ErrorResponseSchemaProvider` bean to describe it.
+
+## Describing responses with `#[ApiResponse]`
+
+`#[ApiResponse]` is repeatable. It overrides the derived response for its status, and any 2xx `#[ApiResponse]` replaces the derived `200`:
+
+```php
+#[PostMapping(path: '/orders')]
+#[ApiResponse(201, description: 'Created', type: OrderView::class, headers: ['Location' => 'The new order'])]
+#[ApiResponse(409, description: 'Duplicate order number')]
+public function create(#[RequestBody] CreateOrder $order): ResponseEntity { /* ... */ }
+```
+
+| Argument | Meaning |
+|---|---|
+| `status` | `200`, `"4XX"` or `"default"` |
+| `type` | a class or a PHPDoc type such as `'list<OrderView>'` or `'array{id: int, name: string}'` |
+| `schema` | an explicit JSON Schema array; wins over `type` |
+| `mediaType` | default `application/json` |
+| `headers` | response header name => description |
+| `jsonNames` | the body is built with `JsonValueCodec`: document `#[JsonProperty]` names |
+
+<Aside type="note" title="Response bodies use PHP property names">
+Winter Boot renders arrays and `JsonSerializable` objects with plain `json_encode()`, which ignores `#[JsonProperty]` names. So a `type` class is documented the way `json_encode()` writes it: its **public** properties under their **PHP names**, none of them required (an uninitialised typed property is left out). A `#[JsonProperty(name: 'full_name')] public string $fullName` is documented as `fullName`. A `JsonSerializable` class nested inside is "any value", because its output is code. When your `jsonSerialize()` uses `JsonValueCodec`, set `jsonNames: true`.
+</Aside>
+
+An unknown class or an unreadable type in `#[ApiResponse]` stops startup (`WINTER-OPENAPI-0005`): you asked for it explicitly.
+
+## Schemas and components
+
+DTO classes become `components/schemas` entries named by their short class name, with the full name (dots for backslashes) when two classes share one. `#[Schema]` on the class sets `title`, `description`, an example, the component name, or a whole schema:
+
+```php
+#[Schema(name: 'Order', description: 'An order as the API returns it')]
+class OrderView { /* ... */ }
+```
+
+Two classes with one explicit name stop startup (`WINTER-OPENAPI-0004`). A class used both as a request body and as a response body is described twice, because its JSON shape differs: the request form keeps the name, and the response form gets a `Response` suffix (`CreateOrderResponse`).
+
+## Security schemes
+
+The document says nothing about security until a bean tells it. Implement `SecuritySchemeProvider` on a `#[Component]`, `#[Service]` or `#[Configuration]` class:
+
+```php
+#[Component]
+class ApiSchemes implements SecuritySchemeProvider {
+    public function securitySchemes(): array {
+        return ['bearer' => ['type' => 'http', 'scheme' => 'bearer', 'bearerFormat' => 'JWT']];
+    }
+
+    public function defaultRequirements(): array {
+        return [['bearer' => []]];   // every operation needs it unless it says otherwise
+    }
+}
+```
+
+`#[SecurityRequirement('bearer')]` on a controller or method sets the requirement, and `#[SecurityRequirement('')]` marks an operation public. A method's requirement replaces its class's. Naming a scheme no provider declares stops startup (`WINTER-OPENAPI-0002`). Providers are read when the documents are built: configure them from the bean's own config or a module's `init()`, never from module `begin()`, so the exported and served documents are the same.
+
+## Customizing the document
+
+Two more extension interfaces, found the same way (scanned `#[Component]`, `#[Service]` or `#[Configuration]` classes, run in class-name order):
+
+- `OperationCustomizer::customize(array $operation, OperationContext $ctx): array` edits one operation. `OperationContext` gives the mapping, the `ReflectionMethod`, the HTTP method, the documented path and the document name.
+- `OpenApiCustomizer::customize(array $document, string $documentName): array` edits a whole document, for example per-environment `servers` or `x-` extensions.
+
+Methods with `#[McpTool]` get `x-mcp-tool: <tool name>`, so the operation and the [MCP tool](/winter-boot/web/mcp-tools) can be matched.
+
+## API versions (2.4+)
+
+With [API versioning](/winter-boot/web/api-versioning) on, there is one document per supported version, named by the short version: `v1`, `v1.1`, `v2`.
+
+- `/openapi.json` serves the default version's document (the highest version without a default), and `/openapi/v1.json`, `/openapi/v2.yaml`... serve each one.
+- A document holds, for each path and method, the endpoint the router would pick for that version: a fixed version wins, otherwise the highest baseline at or below it. Neutral endpoints (no `version`) are in every document, except where a versioned endpoint on the same path takes that version.
+- Versioned operations carry the version the way the strategy reads it: a header or query parameter with the version as its only `enum` value (optional in the default version's document), or a `/v2/` path segment under the path strategy. Neutral operations never do.
+- A version with a `deprecations` entry marks its versioned operations `deprecated`, documents the `Deprecation`, `Sunset` and `Link` headers on their success responses, and adds a line to `info.description`.
+- Each document has `info.x-api-version`; `info.version` stays the application version.
+
+With `versionDocuments: false` there is one document, and two versions of one path and method stop startup (`WINTER-OPENAPI-0006`).
+
+## Exporting in CI and generating TypeScript types
+
+`vendor/bin/winter-openapi.php` writes the document without starting a server:
+
+```bash
+php vendor/bin/winter-openapi.php --app 'App\ShopApplication' -c config -o build/openapi.json
+php vendor/bin/winter-openapi.php --app 'App\ShopApplication' -c config --check openapi.json   # CI drift guard
+npx openapi-typescript build/openapi.json -o web/src/api.d.ts
+```
+
+| Option | Meaning |
+|---|---|
+| `--app` | the `#[WinterBootApplication]` class; its profile applies |
+| `-c` | the config directory |
+| `-o` | write the document to this file (pretty JSON, or YAML with `--format yaml`) |
+| `--check FILE` | exit 1 and print the first differing JSON pointer when FILE (JSON, or YAML by extension) differs from the generated document |
+| `--document` | which document: `default`, `v1`... (default: the one `/openapi.json` serves) |
+
+It boots the application **headless**: module `begin()` does not run (except `HeadlessSafeModule`s), beans stay lazy and nothing connects, so it works in an image build or CI without a database or Redis. It works whether or not `winter.openapi.enabled` is on. Exit codes: 0 done, 1 drift or failure (failures print a `WINTER-OPENAPI-0010` or the boot error's code), 2 usage. One of `-o` and `--check` is required: the boot writes its log to standard output.
+
+## How it runs
+
+The routes are registered when the web context is built, so a path clash fails there (`WINTER-OPENAPI-0009`; change `winter.openapi.path`). The documents are built once, after the modules have begun and before the server starts. Under Swoole that happens in the master, and every worker inherits the finished JSON and YAML strings. A request only picks a pre-rendered string:
+
+- `?pretty` (any value) returns indented JSON.
+- Every answer carries `ETag`, `Cache-Control: no-cache` and `X-Content-Type-Options: nosniff`, and a matching `If-None-Match` gets `304`.
+- Other methods get `405` with `Allow: GET`.
+
+Any error while building stops startup. One startup INFO line per document gives its operation and schema counts.
+
+## Configuration
+
+| Key | Default | Meaning |
+|---|---|---|
+| `winter.openapi.enabled` | `false` | registers the routes and builds the documents |
+| `path` | `/openapi` | serves `<path>.json`, `<path>.yaml` and `<path>/<version>.json` |
+| `yaml` | `true` | also serve YAML |
+| `title`, `version`, `description` | application name and version, empty | `info` |
+| `servers` | `[]` | `[{url, description}]`; empty means the context path |
+| `includeInternal` | `false` | document the actuator and MCP routes |
+| `excludePaths` | `[]` | regexes on the route template, e.g. `'^internal/'` |
+| `operationIdStyle` | `camel` | `camel`, `snake` or `method` |
+| `defaultErrorResponses` | `true` | add the 400/404/415/500 responses |
+| `versionDocuments` | `true` | one document per API version |
+
+An invalid value stops startup with `WINTER-OPENAPI-0002`, and so does an unknown key. A documentation UI (Swagger UI, Scalar), document groups and per-operation error-code lists are not in this release: their keys (`ui`, `groups`, `errorCodes`) are refused as "not available in this release".
+
+## Relation to MCP tools
+
+OpenAPI and [MCP tools](/winter-boot/web/mcp-tools) share one schema engine, `dev\winterframework\schema\SchemaDeriver`, so a PHP type means the same schema in both. The old `dev\winterframework\mcp\schema\*` class names still work and produce the same output.
+
+## Error codes
+
+| Code | When |
+|---|---|
+| `WINTER-OPENAPI-0001` | a type can't be described (handled: the schema becomes "any value" plus a DEBUG line) |
+| `WINTER-OPENAPI-0002` | invalid `winter.openapi.*` key, or an undeclared security scheme |
+| `WINTER-OPENAPI-0003` | operationId clash or invalid explicit id |
+| `WINTER-OPENAPI-0004` | component name clash |
+| `WINTER-OPENAPI-0005` | invalid `#[ApiResponse]` |
+| `WINTER-OPENAPI-0006` | two operations on one path and method in a document |
+| `WINTER-OPENAPI-0007` | more than one `ErrorResponseSchemaProvider` bean |
+| `WINTER-OPENAPI-0009` | the document path is already used by the application |
+| `WINTER-OPENAPI-0010` | the export command failed |

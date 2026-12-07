@@ -187,6 +187,8 @@ Winter Boot looks at what a handler returns and sets the `Content-Type` header f
 | `ResponseEntity` | Full control over status code, headers, and body |
 | `StreamingResponseEntity` | Body written in chunks as it is produced (2.3+, see [Streaming responses](#streaming-responses)) |
 
+Any other object (a plain DTO) is **not** encoded as JSON: return an array, implement `JsonSerializable`, or use `ResponseEntity::withJson()`. Arrays and `JsonSerializable` output go through plain `json_encode()`, so `#[JsonProperty]` names do not apply to response bodies; [OpenAPI documents](/winter-boot/web/openapi#describing-responses-with-apiresponse) (2.4+) describe response classes that way, under their PHP property names.
+
 JSON bodies are compact by default. To indent them (easier to read by hand, more bytes on the wire), set `winter.web.json.prettyPrint: true` in `application.yml`.
 
 ### ResponseEntity Builder API

@@ -79,6 +79,15 @@ Use [Box](https://github.com/box-project/box) to compile your application and al
 
 </Steps>
 
+### Export the OpenAPI document (2.4+)
+
+A build step can write the application's [OpenAPI](/winter-boot/web/openapi) document without a database or a running server, and fail when the committed copy is stale:
+
+```bash
+php vendor/bin/winter-openapi.php --app 'App\MyApplication' -c config -o build/openapi.json
+php vendor/bin/winter-openapi.php --app 'App\MyApplication' -c config --check openapi.json
+```
+
 ---
 
 ## Deployment

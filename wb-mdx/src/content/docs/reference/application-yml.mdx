@@ -152,6 +152,19 @@ winter:
         instructions: ""
         allowedOrigins: []
         maxBodyBytes: 1048576
+    openapi:                      # optional, 2.4+ (absent = off)
+        enabled: false
+        path: /openapi
+        yaml: true
+        title: ""
+        version: ""
+        description: ""
+        servers: []
+        includeInternal: false
+        excludePaths: []
+        operationIdStyle: camel
+        defaultErrorResponses: true
+        versionDocuments: true
     resilience:                   # optional, 2.4+
         retry:
             enabled: true
@@ -228,6 +241,7 @@ winter:
 - `kv.*`, `queue.*`: node-local KV and queue stores (`port`, `address`, `token`). Documented in [Local Stores](/winter-boot/advanced/local-stores).
 - `coroutine.db.*`: database connection pool defaults (`maxConnections` per pool per worker, default `10`; `maxWaitMs`, default `5000`). Documented in [Database](/winter-boot/data/database#connection-pooling).
 - `telemetry.enabled`: set `false` to switch OpenTelemetry off. Documented in [Telemetry](/winter-boot/ops/telemetry).
+- `openapi.*` (2.4+): the OpenAPI 3.1 document. `enabled`: serve `<path>.json` and `.yaml`, default `false` (nothing is registered). `path`: default `/openapi`. `yaml`: also serve YAML, default `true`. `title`, `version`, `description`: `info`, default the application name and version. `servers`: `[{url, description}]`, default the context path. `includeInternal`: document the actuator and MCP routes, default `false`. `excludePaths`: regexes on the route template. `operationIdStyle`: `camel` (default), `snake` or `method`. `defaultErrorResponses`: add 400/404/415/500 responses, default `true`. `versionDocuments`: one document per API version when versioning is on, default `true`. An invalid or unknown key, and `ui`, `groups` or `errorCodes` (not in this release), stop startup (`WINTER-OPENAPI-0002`). The export command reads these keys even when `enabled` is false. Documented in [OpenAPI](/winter-boot/web/openapi).
 - `mcp.*`: the MCP tools endpoint, active only when the application has a `#[McpTool]`, `#[McpResource]` or `#[McpPrompt]`. `path`: endpoint path relative to `server.context-path`, default `/mcp`. `serverName`: name reported to MCP clients, default `application.name`. `serverTitle`: display title reported to MCP clients (`serverInfo.title`), not sent when empty (2.1.7+). `instructions`: text sent to clients on `initialize`, default empty. `allowedOrigins`: exact `Origin` values browsers may call from; any other request with an `Origin` header gets 403, default `[]`. `maxBodyBytes`: request size limit, default `1048576`. Documented in [MCP Tools](/winter-boot/web/mcp-tools).
 - `resilience.retry.enabled` (2.4+): `false` makes every `#[Retryable]` and `RetryTemplate` run once, without their `fallbackMethod` (a kill switch for incidents). Default `true`. Documented in [Retries and Concurrency Limits](/winter-boot/ops/resilience).
 - `resilience.retry.default.*` (2.4+): the values `#[Retryable]` parameters and `RetryTemplate` use when nothing else sets them: `maxAttempts` (3), `backoffMs` (200), `multiplier` (2.0), `maxBackoffMs` (5000), `jitter` (0.1), `maxElapsedMs` (0 = no budget), `retryOn` ([] = any `\Exception`), `noRetryOn` (merged into every policy). Invalid values fail at boot. Documented in [Retries](/winter-boot/ops/resilience#parameters).

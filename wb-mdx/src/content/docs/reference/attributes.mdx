@@ -64,6 +64,19 @@ See [REST Controllers](/winter-boot/web/rest-controllers), [Request Mapping](/wi
 
 Error responses in the RFC 9457 `application/problem+json` format (2.4+) need no attribute: they are switched on in `application.yml`. See [Problem Details](/winter-boot/web/problem-details).
 
+## OpenAPI (2.4+)
+
+| Attribute | Namespace | Purpose |
+| --- | --- | --- |
+| `#[Operation]` | `dev\winterframework\stereotype\openapi` | Summary, description, operationId, tags, deprecated or hidden for one operation (2.4+). |
+| `#[ApiResponse]` | `dev\winterframework\stereotype\openapi` | Documents one response (status, description, `type` or `schema`, media type, headers); repeatable (2.4+). |
+| `#[Tag]` | `dev\winterframework\stereotype\openapi` | The tag of a controller's operations, or of one method, with a description (2.4+). |
+| `#[SecurityRequirement]` | `dev\winterframework\stereotype\openapi` | The security scheme an operation needs (`''` = public); repeatable (2.4+). |
+| `#[Schema]` | `dev\winterframework\stereotype\openapi` | Title, description, example, component name or a whole schema of a DTO class (2.4+). |
+| `#[Param]` | `dev\winterframework\stereotype\openapi` | Description, example or deprecated flag of a request parameter (2.4+). |
+
+See [OpenAPI](/winter-boot/web/openapi).
+
 ## Validation (2.4+)
 
 | Attribute | Namespace | Purpose |
