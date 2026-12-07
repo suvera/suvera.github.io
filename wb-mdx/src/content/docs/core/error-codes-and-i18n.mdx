@@ -36,7 +36,7 @@ In 2.4 every framework error carries a specific code (`getWinterErrorCode()`): e
 A framework code is `WINTER-<AREA>-<NNNN>`:
 
 - `WINTER-` marks a framework code.
-- `<AREA>` names the part of the framework: `WEB` (dispatcher, routing, binding), `VALID` ([validation](/winter-boot/web/validation)), `RETRY` ([retries and concurrency limits](/winter-boot/ops/resilience)), `CRON` ([scheduling](/winter-boot/async/scheduling#error-codes-24)), `HTTPCL` ([HTTP clients](/winter-boot/web/http-clients)), `APIVER` ([API versioning](/winter-boot/web/api-versioning#errors)), `OPENAPI` ([OpenAPI documents](/winter-boot/web/openapi#error-codes)), `TEST` ([test boots](/winter-boot/building/testing#test-doubles-with-wintertestapplication-24)), `AOP`, `CORE`, `PDBC` and so on.
+- `<AREA>` names the part of the framework: `WEB` (dispatcher, routing, binding), `VALID` ([validation](/winter-boot/web/validation)), `RETRY` ([retries and concurrency limits](/winter-boot/ops/resilience)), `CRON` ([scheduling](/winter-boot/async/scheduling#error-codes-24)), `HTTPCL` ([HTTP clients](/winter-boot/web/http-clients)), `APIVER` ([API versioning](/winter-boot/web/api-versioning#errors)), `OPENAPI` ([OpenAPI documents](/winter-boot/web/openapi#error-codes)), `EVENT` ([events and outbox](/winter-boot/data/events-and-outbox#error-codes)), `TEST` ([test boots](/winter-boot/building/testing#test-doubles-with-wintertestapplication-24)), `AOP`, `CORE`, `PDBC` and so on.
 - `<NNNN>` is four digits. Numbers are never reused or renumbered. `0000` in each area is a reserved placeholder for "not classified yet".
 
 Some codes:

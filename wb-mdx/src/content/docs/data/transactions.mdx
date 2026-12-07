@@ -261,3 +261,7 @@ PDO does not natively support nested (savepoint-based) transactions. `PROPAGATIO
   
 </Card>
 </CardGrid>
+
+## Sending mail or messages after commit (2.4+)
+
+To react to committed data only, and never lose the reaction, publish an event with a durable listener: its outbox row commits with your transaction and a relay delivers it afterwards. See [Events and Outbox](/winter-boot/data/events-and-outbox).

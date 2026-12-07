@@ -1,0 +1,179 @@
+---
+title: "Application Events and the Outbox"
+sidebar:
+  label: "Events and Outbox"
+description: "Winter Boot 2.4 events: publish plain PHP objects to #[EventListener] methods, and deliver durable listeners through a transactional outbox so a mail or Kafka message is sent only for data that really committed."
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+When something happens in your application, like an order being placed, other parts often want to know. One part sends a confirmation mail, another updates a report. Instead of the order code calling each of them, it announces "an order was placed", and whoever cares listens. That announcement is an **event**.
+
+Some reactions must not get lost, and must not happen for an order that was never saved. Picture a shop that writes the order in its ledger and also posts a letter to the customer. If it posts the letter first and the ledger entry then fails, the customer gets a letter for an order that does not exist. If it writes the ledger first and the shop burns down before the letter goes out, the letter is never sent. The fix is a tray next to the ledger: the clerk writes the order and drops a note "send letter" into the tray in the same stroke. A messenger empties the tray and posts the letters, and keeps trying until each one is out. That tray is the **outbox**.
+
+Winter Boot 2.4 gives you both:
+
+- `ApplicationEventPublisher::publish($event)` and `#[EventListener]` methods that run right away.
+- **Durable** listeners: `publish()` writes an outbox row in the same database transaction as your data, and a relay process calls the listener after the commit, retrying until it succeeds.
+
+## Publishing events (2.4+)
+
+An event is any PHP object. Publish it through the `ApplicationEventPublisher` bean:
+
+```php
+use dev\winterframework\event\ApplicationEventPublisher;
+
+final class OrderPlaced {
+    /** @param OrderLine[] $lines */
+    public function __construct(
+        public readonly int $orderId,
+        public readonly OrderStatus $status,
+        public readonly \DateTimeImmutable $at,
+        public readonly array $lines,
+    ) {}
+}
+
+#[Service]
+class OrderService {
+    #[Autowired]
+    private ApplicationEventPublisher $events;
+
+    #[Transactional]
+    public function place(Order $order): void {
+        $this->orders->insert($order);
+        $this->events->publish(new OrderPlaced($order->id, OrderStatus::PAID, new \DateTimeImmutable(), $order->lines));
+    }
+}
+```
+
+`publish()` returns the event id (a UUID).
+
+## Listening (2.4+)
+
+Put `#[EventListener]` (`dev\winterframework\stereotype\event`) on a public method of a bean. The method's first parameter type selects the events: every published event that is an `instanceof` that class or interface.
+
+```php
+use dev\winterframework\stereotype\event\EventListener;
+
+#[Component]
+class OrderListeners {
+    #[EventListener]
+    public function updateStats(OrderPlaced $e): void { /* ... */ }
+
+    #[EventListener(order: -10)]
+    public function audit(DomainEvent $e): void { /* runs first: lower order first */ }
+}
+```
+
+A plain listener runs inside `publish()`, in the caller's coroutine and transaction, in `order` (then `Class::method`) order. Its exception reaches the publisher and stops the listeners after it, so a failing listener can roll back the caller's transaction.
+
+## Durable listeners and the outbox (2.4+)
+
+```php
+#[EventListener(durable: true, id: 'orders.confirmation-mail')]
+public function sendMail(OrderPlaced $e, EventPublication $p): void {
+    $this->mailer->send($e->orderId, idempotencyKey: $p->eventId);
+}
+```
+
+- `publish()` writes one outbox row per durable listener **before** the plain listeners run, on the outbox DataSource's connection. Inside a transaction on that DataSource the row commits or rolls back with your data. Without a transaction the row is written at once. `#[Transactional]` needs `#[EnableTransactionManagement]` on the application class: without it methods run without a transaction and rows are written at once, which `requireTransaction: true` turns into an error.
+- A relay process picks up committed rows and calls the listener. The event is rebuilt from JSON in a fresh object, so the listener never sees the caller's objects.
+- Delivery is **at least once**: after a crash, or when a delivery outlives its claim, a listener can be called again with the same event. Use `EventPublication::$eventId` as an idempotency key. The optional `EventPublication` parameter also gives `attempt` (1 on the first try) and `publishedAt`.
+- A failure is retried with exponential backoff, up to `maxAttempts`. After that the row is `FAILED`. Only the exception class is stored, never its message.
+- `id` is stored in the rows. Its default is `Fqcn::method`, so set an `id` before renaming a durable listener's class or method, or the old rows wait for a listener that no longer exists.
+
+To send to Kafka, SQS or Redis streams, write a durable listener that calls your client: the outbox gives you the "only after commit, never lost" guarantee for any target.
+
+### Turn it on
+
+```yaml title="application.yml"
+winter:
+  events:
+    outbox:
+      enabled: true
+```
+
+A durable listener without `outbox.enabled` stops startup (`WINTER-EVENT-0003`).
+
+Create the table (here for PostgreSQL; MySQL uses `MEDIUMTEXT` for `payload` and `ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`) with your migrations, before the code that publishes is deployed:
+
+```sql
+CREATE TABLE IF NOT EXISTS winter_event_publication (
+    id              VARCHAR(36)  NOT NULL PRIMARY KEY,
+    event_id        VARCHAR(36)  NOT NULL,
+    listener_id     VARCHAR(255) NOT NULL,
+    event_type      VARCHAR(255) NOT NULL,
+    payload         TEXT         NOT NULL,
+    status          VARCHAR(16)  NOT NULL,          -- PENDING, COMPLETED, FAILED
+    attempts        INTEGER      NOT NULL DEFAULT 0,
+    last_error      VARCHAR(255) NULL,              -- exception class only
+    published_at    BIGINT       NOT NULL,          -- epoch ms
+    next_attempt_at BIGINT       NOT NULL,
+    claimed_by      VARCHAR(64)  NULL,
+    claim_until     BIGINT       NOT NULL DEFAULT 0,
+    completed_at    BIGINT       NULL
+);
+CREATE INDEX IF NOT EXISTS winter_event_publication_due  ON winter_event_publication (status, next_attempt_at);
+CREATE INDEX IF NOT EXISTS winter_event_publication_done ON winter_event_publication (status, completed_at);
+```
+
+`OutboxStore::getCreateTableSql('pgsql' | 'mysql' | 'sqlite')` returns the same statements.
+
+<Aside type="caution" title="One DataSource">
+Rows are written on the outbox DataSource (`outbox.dataSource`, default the primary). They join only a transaction on **that** DataSource. If your business transaction runs on another one, the row commits on its own, and the guarantee is gone. Keep the outbox table next to the data it describes, and set `requireTransaction: true` to make `publish()` with durable listeners fail (`WINTER-EVENT-0006`) when no transaction is open on the outbox DataSource.
+</Aside>
+
+### Event classes
+
+Events are stored as JSON, the way `JsonValueCodec` writes them: public and `#[JsonProperty]` properties under their JSON names, enums by value (or name), dates as RFC 3339 strings. The relay rebuilds the event **without calling its constructor**, filling those properties (`readonly` ones too) from their declared types:
+
+- `int`, `float`, `string`, `bool`, nullable types and unions with `null`;
+- backed and unit enums; `DateTimeInterface` (as `DateTimeImmutable`), `DateTime`, `DateTimeImmutable`;
+- nested classes of the same kind;
+- lists and maps from PHPDoc: `@var OrderLine[]`, or `@param list<OrderLine> $lines` on a promoted constructor parameter.
+
+Only classes reachable from those declared types are created, and nothing is `unserialize()`d. The row's `event_type` column records the published class; the relay uses it only when it is the listener's parameter type or a subclass of it. A missing property gets its constructor default, or `null` when nullable. Private properties are not stored. A payload that does not fit the type (a renamed property, a removed enum case) marks the row `FAILED` with `WINTER-EVENT-0008`. Keep event classes backward compatible while old rows may still be pending. An encoded event over `maxPayloadBytes` fails `publish()` (`WINTER-EVENT-0005`). So does, on its first publish, an event class the relay could not rebuild (`WINTER-EVENT-0004`): an `array` property without an element type in PHPDoc, a `mixed` or `object` property, an interface or abstract property type, or a `JsonSerializable` class.
+
+## The relay (2.4+)
+
+Under the Swoole server, the relay runs in its own processes (`relay-1`, ...), started when the outbox is on and at least one durable listener exists. It polls the table every `pollIntervalMs`, claims due rows, and delivers each in its own coroutine, at most `maxConcurrency` at once.
+
+- **Bounded work:** a relay claims only as many rows as it can start right away (`maxConcurrency`), so no claimed row waits for a free slot.
+- **Several relays, many pods:** a row is claimed with a conditional `UPDATE` that only succeeds while no one else holds an unexpired claim, so every pod can run relays on the same table. A claim lasts `claimTtlMs`; rows held by a relay that died are picked up again after it.
+- **Stopping:** on shutdown a relay stops claiming and waits for its in-flight deliveries for up to `server.swoole.max_wait_time` − 1 seconds.
+- **Clean up:** `COMPLETED` rows are deleted after `retention.completedMs` (with `0` they are deleted as soon as they complete). `FAILED` rows stay until you deal with them: to retry one, set `status = 'PENDING', attempts = 0, next_attempt_at = 0` in SQL.
+- **Without the Swoole server** (php-fpm, CLI tools) rows are written but nothing delivers them. Run a Swoole instance of the application with the relay enabled.
+
+## Configuration
+
+| Key | Default | Meaning |
+|---|---|---|
+| `winter.events.outbox.enabled` | `false` | write outbox rows for durable listeners |
+| `outbox.dataSource` | primary | DataSource bean holding the table |
+| `outbox.table` | `winter_event_publication` | table name |
+| `outbox.maxPayloadBytes` | `262144` | encoded event size cap |
+| `outbox.requireTransaction` | `false` | fail `publish()` when no transaction is open on the outbox DataSource |
+| `outbox.maxAttempts` | `20` | deliveries before a row is `FAILED` |
+| `outbox.backoff.initialMs`, `multiplier`, `maxMs` | `1000`, `2.0`, `600000` | retry delay |
+| `outbox.claimTtlMs` | `60000` | how long a relay holds a row (at least 5000) |
+| `outbox.retention.completedMs` | `604800000` (7 days) | keep `COMPLETED` rows this long |
+| `winter.events.relay.enabled` | `true` | start relay processes |
+| `relay.processes` | `1` | relay processes per pod |
+| `relay.pollIntervalMs` | `1000` | poll interval when idle |
+| `relay.batchSize` | `50` | rows claimed per poll |
+| `relay.maxConcurrency` | `8` | deliveries in flight per relay |
+
+An unknown or invalid key stops startup (`WINTER-EVENT-0001`).
+
+## Error codes
+
+| Code | When |
+|---|---|
+| `WINTER-EVENT-0001` | invalid `winter.events.*` key |
+| `WINTER-EVENT-0002` | invalid `#[EventListener]` method: not public, not exactly one typed event parameter, `EventPublication` on a plain listener, or a duplicate durable id |
+| `WINTER-EVENT-0003` | a durable listener without `outbox.enabled` |
+| `WINTER-EVENT-0004` | the event cannot be encoded as JSON |
+| `WINTER-EVENT-0005` | the encoded event is over `maxPayloadBytes` |
+| `WINTER-EVENT-0006` | `requireTransaction` and no transaction on the outbox DataSource |
+| `WINTER-EVENT-0007` | the outbox row could not be written |
+| `WINTER-EVENT-0008` | a row cannot be decoded into the listener's event type (the row becomes `FAILED`) |

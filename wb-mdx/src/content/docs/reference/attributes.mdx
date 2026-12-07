@@ -64,6 +64,14 @@ See [REST Controllers](/winter-boot/web/rest-controllers), [Request Mapping](/wi
 
 Error responses in the RFC 9457 `application/problem+json` format (2.4+) need no attribute: they are switched on in `application.yml`. See [Problem Details](/winter-boot/web/problem-details).
 
+## Events (2.4+)
+
+| Attribute | Namespace | Purpose |
+| --- | --- | --- |
+| `#[EventListener]` | `dev\winterframework\stereotype\event` | Runs the method for published events matching its parameter type; `durable: true` delivers through the outbox (2.4+). |
+
+See [Events and Outbox](/winter-boot/data/events-and-outbox).
+
 ## OpenAPI (2.4+)
 
 | Attribute | Namespace | Purpose |
