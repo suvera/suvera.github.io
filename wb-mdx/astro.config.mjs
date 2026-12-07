@@ -74,6 +74,7 @@ export default defineConfig({
                 { label: 'Web', items: [{ autogenerate: { directory: 'web' } }] },
                 { label: 'Data', items: [{ autogenerate: { directory: 'data' } }] },
                 { label: 'Async', items: [{ autogenerate: { directory: 'async' } }] },
+                { label: 'AI', items: [{ autogenerate: { directory: 'ai' } }] },
                 { label: 'Operations', items: [{ autogenerate: { directory: 'ops' } }] },
                 // Listed explicitly so pages can be grouped by topic without
                 // moving files (moving them would change published URLs).

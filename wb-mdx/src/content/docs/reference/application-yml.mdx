@@ -115,6 +115,22 @@ winter:
         acceptLanguage:
             maxLength: 256
             maxEntries: 10
+    ai:                           # optional, 2.4+; absent = no AI beans
+        provider: anthropic       # anthropic | openai | ollama | vllm | gemini-openai
+        model: claude-opus-5-5
+        apiKey: "$env.ANTHROPIC_API_KEY"
+        baseUrl: ""
+        apiVersion: "2026-10-21"
+        maxTokens: 16000
+        effort: ""
+        connectTimeout: 5.0
+        idleTimeout: 120.0
+        maxRetries: 2
+        headers: {}
+        agent:
+            maxIterations: 10
+            maxToolOutputBytes: 32768
+            maxRunTokens: 200000
     rest:
         timeout: 10.0
         connect-timeout: 5.0
@@ -259,6 +275,7 @@ winter:
 - `web.problemdetails.*` (2.4+): RFC 9457 error bodies. `enabled`: framework errors are answered as `application/problem+json`, default `false` (the legacy `{timestamp, status, message, error}` body). `typeBaseUri`: base URI of the framework problem types (`{typeBaseUri}not-found`), default `""` = `about:blank`; an invalid URI fails at boot. `includeInstance`: add `instance` (the request path, no query string), default `true`. `includeTimestamp`: add a `timestamp` member, default `false`. Documented in [Problem Details](/winter-boot/web/problem-details).
 - `web.error.includeCode` (2.4+): when `true`, every framework error body (legacy JSON and problem details) carries `code`, and `incidentId` on an unexpected 5xx; MCP JSON-RPC errors carry `data.winterCode` and tool errors `_meta.winterCode`; a refused CORS preflight gets a coded body. `false` restores the pre-2.4 bodies byte for byte. Default `true`. Documented in [Error Codes](/winter-boot/core/error-codes-and-i18n#codes-in-responses-and-logs-24).
 - `i18n.*` (2.4+): translated error and validation messages. `enabled`: default `false` (no locale is resolved, nothing is read). `defaultLocale`: default `en`, the locale of `<basename>.yml`. `supportedLocales`: the allowlist, default `[en]`; `defaultLocale` is always added. `directory` (default `i18n`) and `basename` (default `messages`): where bundles are read, under each config directory. `resolvers`: `[header]` (Accept-Language), the only built-in; a `localeResolver` bean replaces it. `acceptLanguage.maxLength` (default 256) and `acceptLanguage.maxEntries` (default 10) bound the header. Unknown keys and bad values stop startup (`WINTER-I18N-0001`/`0002`). Documented in [Error Codes & i18n](/winter-boot/core/error-codes-and-i18n#translated-error-messages-24).
+- `ai.*` (2.4+): the AI chat client. Without any `winter.ai` key no AI bean exists. `enabled` (default `true`). `provider`: `anthropic` (default), `openai`, `ollama`, `vllm` or `gemini-openai`. `model` is required. `apiKey` is required for anthropic, openai and gemini-openai; it is never logged, and actuator masks it. `baseUrl` defaults per provider and must be a plain http(s) URL. `apiVersion` is the `anthropic-version` header (default `2026-10-21`). `maxTokens` is the output tokens per call (default 16000). `effort` (anthropic only) is `low`…`max`. `connectTimeout` defaults to 5 s and `idleTimeout`, the longest wait between streamed bytes, to 120 s. `maxRetries` (default 2) retries only before any text arrived. `headers.*` are extra single-line request headers. An unresolved `$source.key` in `apiKey` or a header stops startup. `agent.maxIterations` (default 10), `agent.maxToolOutputBytes` (default 32768) and `agent.maxRunTokens` (default 200000, 0 = none) limit a run. Unknown keys, keys of later releases (`clients`, `memory`, `runs`, `mcp`, …) and bad values stop startup with `WINTER-AI-0099`. Documented in [Chat Client](/winter-boot/ai/chat-client).
 - `logging.errorCodePrefix` (2.4+): when `true`, exception log lines (`logException()`, `logEx()`) start with `[<code>] `. `false` restores the pre-2.4 lines. Default `true`. The one logging switch in `application.yml`; the rest of logging lives in `logger.yml`. Documented in [Error Codes](/winter-boot/core/error-codes-and-i18n#codes-in-responses-and-logs-24).
 - `web.strictStatusCodes` (2.4+): when `true`, a path that exists for other methods answers 405 with an `Allow` header (else 404), and a `consumes` mismatch answers 415 (else 400). Default `false`. Documented in [Problem Details](/winter-boot/web/problem-details#405-and-415-strictstatuscodes).
 - `web.apiVersion.*` (2.4+): API versioning, off unless a key is set. `use`: exactly one of `header` (a header name), `query` (a parameter name) or `path` (the segment index after the context path, `v`-prefixed). `supportedVersions`: the versions served, default `[]`. `detectSupportedVersions`: also serve every version an endpoint declares, default `true`. `defaultVersion`: used when the request sends none, must be supported, default none. `vary`: send `Vary: <header>` with the header strategy, default `true`. `deprecations`: entries `{version, deprecated, sunset, link}` (ISO-8601 dates, `http(s)` link) sending `Deprecation`, `Sunset` and `Link`. An unknown key, `use.mediaType`, `parser` or `supportedVersionsHeader` stops startup (`WINTER-APIVER-0005`). Documented in [API Versioning](/winter-boot/web/api-versioning).

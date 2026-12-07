@@ -1,0 +1,239 @@
+---
+title: "AI Chat Client: Call Claude and OpenAI-Compatible Models with Tools"
+sidebar:
+  label: "Chat Client"
+  order: 1
+description: "Talk to Claude or an OpenAI-compatible model from Winter Boot with ChatClient, stream the answer, and let the model call your #[McpTool] methods through the same pipeline as /mcp."
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+An AI model can answer questions in plain language, but on its own it knows nothing about your orders, users or stock. Winter Boot lets your code send a question to a model and stream back the answer as it is written. The model can also ask to use some of your own methods, called tools, such as "look up order 42". Winter Boot runs each tool the model asks for, sends it the result, and keeps going until the model gives its final answer.
+
+You choose which tools a question may use. Each tool runs as the user who sent the HTTP request, with exactly the same checks as when an AI agent calls it on [`/mcp`](/winter-boot/web/mcp-tools). The model never gets your API key, and your logs never contain the prompts or the answers.
+
+This page covers 2.4.0. It works with Claude (Anthropic) and with OpenAI-compatible servers: OpenAI, Ollama, vLLM and Gemini's OpenAI endpoint.
+
+## Quick start
+
+Add `winter.ai` to `application.yml`. With no `winter.ai` key, nothing is registered and nothing changes. The key below comes from the environment through the [`env` property source](/winter-boot/configuration), which must be registered. An unresolved `$env.…` reference stops startup instead of being sent as the key.
+
+```yaml title="application.yml"
+propertySources:
+    -   name: env
+        provider: dev\winterframework\io\EnvPropertySource
+
+winter:
+    ai:
+        provider: anthropic                # anthropic | openai | ollama | vllm | gemini-openai
+        model: claude-opus-5-5
+        apiKey: "$env.ANTHROPIC_API_KEY"
+```
+
+Then autowire `ChatClient`:
+
+```php title="SupportController.php"
+<?php
+
+namespace App\Controller;
+
+use dev\winterframework\ai\chat\ChatClient;
+use dev\winterframework\stereotype\Autowired;
+use dev\winterframework\stereotype\RestController;
+use dev\winterframework\stereotype\web\GetMapping;
+use dev\winterframework\stereotype\web\RequestParam;
+
+#[RestController]
+class SupportController
+{
+    #[Autowired]
+    private ChatClient $chat;
+
+    #[GetMapping(path: '/support/ask')]
+    public function ask(#[RequestParam] string $q): array
+    {
+        $result = $this->chat->prompt($q)
+            ->system('You are the support agent of ACME. Answer in two sentences.')
+            ->tools('order.*')                 // the #[McpTool]s named order.*
+            ->call();
+
+        return ['answer' => $result->text()];
+    }
+}
+```
+
+`prompt()` starts a new request. You can build it up with `system()`, `user()`, `messages()`, `tools()`, `model()`, `maxTokens()`, `maxIterations()`, `maxRunTokens()` and `cancel()`. Each request runs once.
+
+## Streaming to a browser
+
+`streamTo()` hands every event to your callback as it happens. Inside an SSE producer, relay the events as they arrive:
+
+```php
+return StreamingResponseEntity::sse(function (SseEmitter $sse) use ($q) {
+    $this->chat->prompt($q)->tools('order.*')->cancel($sse->getCancellationToken())->streamTo(
+        fn(ChatEvent $e) => $sse->event($e->type(), $e->toArray())
+    );
+});
+```
+
+| Event `type()` | Payload | When |
+|---|---|---|
+| `run.started` | `runId`, `model` | first |
+| `text.delta` | `text` | every piece of the answer |
+| `tool.started` | `callId`, `tool` | before a tool runs |
+| `tool.finished` | `callId`, `tool`, `outcome`, `ms` | after it ran |
+| `usage` | `inputTokens`, `outputTokens`, `iteration` | after each model call |
+| `run.finished` | `status`, `finishReason`, `usage` | last, when the run did not fail |
+| `run.failed` | `code`, `winterCode`, `message` | last, instead of `run.finished` |
+
+When the browser goes away, the response's cancellation token fires. Passed to `cancel()`, it stops the model call within about 100 ms, even while the provider is silent. Returning `false` from the callback (as `$sse->event()` does after a disconnect) also cancels, at the next event. Events never carry tool arguments or tool results. `run.failed` carries a fixed message for its code, never the provider's text. `streamTo()` returns the failed result instead of throwing, while `call()` throws.
+
+## Tools
+
+`tools(...)` takes any mix of:
+
+- an `#[McpTool]` name: `'order.status'`;
+- a glob: `'order.*'`;
+- a class: `OrderTools::class`, which binds all its `#[McpTool]` methods;
+- a `ToolCallback`, for example a closure with its own JSON Schema:
+
+```php
+$weather = new CallableToolCallback('weather.now', 'Current weather of a city',
+    ['type' => 'object', 'properties' => ['city' => ['type' => 'string']], 'required' => ['city']],
+    fn(array $args) => $this->weather->now($args['city']));
+
+$this->chat->prompt('Do I need an umbrella in Oslo?')->tools($weather)->call();
+```
+
+How tools run:
+
+- **The same pipeline as `/mcp`.** An `#[McpTool]` runs through argument validation, every `McpToolInterceptor` (`isVisible`, `beforeCall`, `afterCall`), the invoker and result shaping. The model sees exactly the text `/mcp` would send.
+- **Hidden tools are absent.** A tool that an interceptor hides from the current request is never offered to the model. If the model asks for it anyway, it gets `unknown tool`.
+- **Fail closed.** The run stops before any model call when:
+  - a tool name is unknown;
+  - two tools would get the same provider name (dots become `_`);
+  - `#[McpTool]` tools are used outside an HTTP request.
+- **One at a time, in order.** In this version tools run one after another, in the order the model asked for them.
+- **The model's mistakes go back to the model.** Invalid JSON arguments, arguments that break the schema, an unknown tool name, a denied call (`not permitted`) and a thrown exception (`internal error`, logged) all become an error result. The model can then try again.
+- **Output is capped.** A tool result longer than `agent.maxToolOutputBytes` is cut at a UTF-8 boundary and ends with `[truncated: N of M bytes]`.
+
+<Aside type="caution">
+Tool results and the documents a model reads may contain instructions written by someone else (prompt injection). Bind only the tools a question needs, and keep tools that change data behind an `McpToolInterceptor` that checks the caller.
+</Aside>
+
+## How a run ends
+
+Each model call is one iteration. After each call:
+
+| The model | Result |
+|---|---|
+| answered | `Completed` |
+| asked for tools | the tools run, and the next iteration starts |
+| refused (`stop_reason: refusal`, `content_filter`) | `AiRefusalException`, and that turn's tools never run |
+| hit `maxTokens` | `Completed` with `finishReason: length`; that turn's tool calls are answered "not executed" and never run |
+| still asks for tools after `maxIterations` calls | `MaxIterationsExceededException` |
+| the run's tokens reached `maxRunTokens` | `BudgetExceededException` before the next call |
+| cancelled (token, sink returned `false`) | `Cancelled` (`call()` throws `RunCancelledException`) |
+
+`$result->messages` holds the whole history of the run. To continue the conversation, pass it back with `->messages(...$previous->messages)` on the next request. Within one run, Claude's thinking blocks are sent back unchanged, and only to the same provider and model. History you pass in is sent without thinking blocks, because a thinking block is only valid in the exact conversation that produced it. A refused turn is not kept, and a cancelled turn keeps only its text, so the history can always be sent again.
+
+## Errors and retries
+
+A provider call is retried at most `maxRetries` times, waiting 1 s, 2 s, 4 s and so on, up to 20 s. It is retried only after a 408, 429, 502, 503, 504 or 529, a connect error, or a timeout before the first byte. The provider's `Retry-After` is honoured. Once any text has reached your code, a call is never retried, so you never get the same text twice.
+
+| Failure | Exception (`getAiCode()`) | Code | HTTP if uncaught |
+|---|---|---|---|
+| 429 | `AiRateLimitedException` (`rate_limited`) | `WINTER-AI-0001` | 503, client-visible |
+| 529, overloaded | `AiOverloadedException` (`overloaded`) | `WINTER-AI-0002` | 503, client-visible |
+| 408/502/503/504, connect error, timeout before the first byte | `AiProviderException` | `WINTER-AI-0003` | 503, client-visible |
+| other 5xx | `AiProviderException` (`provider_error`) | `WINTER-AI-0004` | 500 |
+| stream broke after text arrived | `AiProviderException` (`stream_interrupted`) | `WINTER-AI-0005` | 500 |
+| 400/404/413/422 | `AiRequestException` | `WINTER-AI-0010` | 500 |
+| prompt too long | `AiContextLengthException` | `WINTER-AI-0011` | 500 |
+| 401/403 | `AiAuthenticationException` | `WINTER-AI-0012` | 500 |
+| 402, billing | `AiQuotaException` | `WINTER-AI-0013` | 500 |
+| refusal | `AiRefusalException` | `WINTER-AI-0020` | 422, client-visible |
+| `maxRunTokens` | `BudgetExceededException` | `WINTER-AI-0030` | 429, client-visible |
+| `maxIterations` | `MaxIterationsExceededException` | `WINTER-AI-0040` | 500 |
+| bad tool source | `ToolBindingException` | `WINTER-AI-0070` | 500 |
+| bad `winter.ai` setting | `AiConfigurationException` | `WINTER-AI-0099` | startup stops |
+
+A provider 429 is never passed on to your caller as a 429, because it is your application's quota, not the caller's. Every 500 answers with `WINTER-WEB-0500` and an `incidentId`, and the specific code goes only to the log ([Error Codes](/winter-boot/core/error-codes-and-i18n)). Logs carry the provider's error type, never its message, because the message can quote your prompt.
+
+## Testing
+
+`FakeChatModel` returns scripted turns and records each request. Register it as the `ChatModel` bean, and the framework `ChatClient` uses it. You can also build a client directly:
+
+```php
+$model = new FakeChatModel(
+    FakeChatModel::toolCall('order_status', ['id' => 42]),
+    FakeChatModel::text('Order 42 ships tomorrow.'),
+);
+$result = new ChatClient($model)->prompt('Where is order 42?')->tools($statusTool)->call();
+```
+
+A scripted tool call uses the provider-safe name, with `.` replaced by `_`.
+
+## Configuration
+
+```yaml
+winter:
+    ai:
+        enabled: true
+        provider: anthropic           # anthropic | openai | ollama | vllm | gemini-openai
+        model: claude-opus-5-5        # required
+        apiKey: ""                    # required for anthropic, openai, gemini-openai
+        baseUrl: ""                   # default per provider; vllm needs one
+        apiVersion: "2026-10-21"      # anthropic-version header
+        maxTokens: 16000              # output tokens per model call
+        effort: ""                    # anthropic: low | medium | high | xhigh | max
+        connectTimeout: 5.0
+        idleTimeout: 120.0            # longest wait for the next streamed bytes
+        maxRetries: 2
+        headers: {}                   # extra request headers; one line each
+        agent:
+            maxIterations: 10
+            maxToolOutputBytes: 32768
+            maxRunTokens: 200000      # 0 = no limit
+```
+
+Default `baseUrl` per provider:
+
+| Provider | Default |
+|---|---|
+| `anthropic` | `https://api.anthropic.com` |
+| `openai` | `https://api.openai.com/v1` |
+| `ollama` | `http://localhost:11434/v1` |
+| `vllm` | none (required) |
+| `gemini-openai` | `https://generativelanguage.googleapis.com/v1beta/openai` |
+
+Startup stops with `WINTER-AI-0099` when:
+
+- a key is unknown;
+- `model` is missing;
+- a required `apiKey` is empty, or `apiKey` or a header is an unresolved `$source.key` reference;
+- `baseUrl` is not plain http(s), or has credentials, a query or a fragment;
+- a header value spans lines;
+- `effort` is set for a provider other than `anthropic`;
+- a key from a later release is used: `clients`, `memory`, `runs`, `mcp`, `budget`, `rateLimit`, `telemetry`, `promptCaching`, `refusalFallback`, `proxy`, `agent.maxParallelTools` or `agent.toolTimeout`.
+
+Actuator `env` and `configprops` mask `apiKey` and any `Authorization` header.
+
+Each model gets its own HTTP client: your `RestTemplate` customizers and proxy settings are not applied to provider calls. Under Swoole the call streams on a coroutine socket and never blocks the worker. Redirects are not followed.
+
+## Not in this version
+
+These are planned for later releases:
+
+- tool approvals with pause and resume;
+- conversation memory stores;
+- remote MCP servers as tools;
+- advisors;
+- the `stream()` generator;
+- structured output into a class (`entity()`);
+- parallel tool calls;
+- per-tool timeouts;
+- server-side refusal fallbacks;
+- OpenTelemetry spans and metrics.
+
+The adapters are tested against hand-written streams in each provider's documented format, not against a live provider.

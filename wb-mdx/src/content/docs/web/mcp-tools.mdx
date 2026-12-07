@@ -71,6 +71,8 @@ The client now sees a tool named `order_get` with an integer `id` argument, desc
 
 </Steps>
 
+Your own code can also offer these tools to a model (2.4+): `ChatClient::prompt(...)->tools('order.*')` runs them through this same pipeline, as the caller of the current request, and interceptors see the call just as they see `/mcp`. See [Chat Client](/winter-boot/ai/chat-client#tools).
+
 ## Where `#[McpTool]` Can Go
 
 | Target | Called through |
