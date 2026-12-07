@@ -29,6 +29,23 @@ Winter Boot routes requests with PHP 8 attributes. Instead of a central routes f
 - **`produces`** `array`
   Media types this handler returns — for example, `['application/json']`. Informational only: it is listed in the actuator's mappings endpoint but does not set or negotiate the response `Content-Type`.
 
+- **`version`** `?string` (2.4+)
+  The API version this handler serves: `'1.2'` (fixed), `'1.2+'` (1.2 and later), or omitted (every version). On a class-level `#[RequestMapping]` it is the default for the class's methods. Needs `winter.web.apiVersion`; see [API Versioning](/winter-boot/web/api-versioning).
+
+### API versions (2.4+)
+
+One path can have one handler per API version:
+
+```php
+#[GetMapping(path: '/orders/{id}', version: '1.0+')]
+public function getV1(#[PathVariable] int $id): array { /* ... */ }
+
+#[GetMapping(path: '/orders/{id}', version: '2.0+')]
+public function getV2(#[PathVariable] int $id): array { /* ... */ }
+```
+
+The caller picks the version with a header, a query parameter or a `/v2/` path segment. [API Versioning](/winter-boot/web/api-versioning) explains the strategies, matching and errors.
+
 ### RequestMethod Enum Values
 
 `RequestMethod` (namespace `dev\winterframework\enums\RequestMethod`) defines constants for every HTTP method the framework accepts in the `method` array.
@@ -81,7 +98,7 @@ When the class-level `path` is an array, every class path prefixes every method 
 
 ## HTTP Method Shortcuts
 
-Winter Boot ships five convenience attributes that combine `#[RequestMapping]` with a fixed HTTP method. They accept the same `path`, `name`, `consumes`, and `produces` parameters, but you never need to specify `method` explicitly.
+Winter Boot ships five convenience attributes that combine `#[RequestMapping]` with a fixed HTTP method. They accept the same `path`, `name`, `consumes`, `produces` and (2.4+) `version` parameters, but you never need to specify `method` explicitly.
 
 | Attribute | HTTP method |
 |---|---|

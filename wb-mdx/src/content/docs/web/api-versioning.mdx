@@ -1,0 +1,213 @@
+---
+title: "API Versioning"
+sidebar:
+  label: "API Versioning"
+  order: 5
+description: "Version REST endpoints in Winter Boot 2.4: header, query or path versions, fixed and baseline (1.2+) mappings, supported and default versions, and Deprecation and Sunset headers."
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Imagine a board game that gets a new edition with different rules. People who bought the old box still want to play by the old rules, and new players want the new ones. So each player says which edition they are playing, and the referee uses that rule book. API versioning works the same way. A caller says which version of your API it speaks, and Winter Boot sends the request to the method written for that version.
+
+You keep one URL, such as `/orders/7`, and write one method per version of its answer:
+
+```php
+#[GetMapping(path: '/orders/{id}', version: '1.0+')]
+public function getV1(#[PathVariable] int $id): array { /* old shape */ }
+
+#[GetMapping(path: '/orders/{id}', version: '2.0+')]
+public function getV2(#[PathVariable] int $id): array { /* new shape */ }
+```
+
+A caller that sends `API-Version: 1.1` gets `getV1`, and one that sends `API-Version: 2` gets `getV2`.
+
+This helps because:
+
+- Old clients keep working while new clients get the new shape.
+- Each version is a plain method, so you can see and test it on its own.
+- Callers learn when an old version is going away from standard `Deprecation` and `Sunset` headers.
+
+Winter Boot 2.4 adds API versioning. It is off until you configure `winter.web.apiVersion`, and the types are in `dev\winterframework\web\version`.
+
+## Choosing a strategy
+
+Exactly one strategy reads the version from the request:
+
+| `use:` | Example request | Notes |
+|---|---|---|
+| `header: API-Version` | `API-Version: 1.2` | Responses get `Vary: API-Version` (turn off with `vary: false`). |
+| `query: version` | `/orders/7?version=1.2` | A repeated or array parameter counts as invalid. |
+| `path: 0` | `/v1.2/orders/7` | The segment at this index after the context path. It needs the `v` prefix. |
+
+```yaml title="application.yml"
+winter:
+  web:
+    apiVersion:
+      use:
+        header: API-Version
+      supportedVersions: ["1.0", "1.1", "2.0"]
+      defaultVersion: "1.0"
+```
+
+A media-type strategy (`Accept: application/json;v=1.2`), a custom parser, and a supported-versions response header are not in this release. Configuring `use.mediaType`, `parser` or `supportedVersionsHeader` stops startup with `WINTER-APIVER-0005` rather than being ignored. So does any other unknown key under `winter.web.apiVersion`.
+
+## Declaring versions on endpoints
+
+The `version` argument is on `#[RequestMapping]` and on `#[GetMapping]`, `#[PostMapping]`, `#[PutMapping]`, `#[PatchMapping]` and `#[DeleteMapping]`:
+
+- `version: '1.2'` is **fixed**: only version 1.2.
+- `version: '1.2+'` is a **baseline**: 1.2 and every later version, until a higher baseline takes over.
+- No `version` is **version-neutral**: the endpoint serves every version.
+
+A version has one to three numbers. A leading `v` is allowed, and missing parts are 0, so `2`, `v2` and `2.0.0` are the same version. In `application.yml`, quote versions (`"1.10"`): YAML reads a bare `1.10` as the number 1.1, so a bare decimal stops startup.
+
+A `version` on a class-level `#[RequestMapping]` is the default for every method of the class. A method-level `version` replaces it; the two are not combined.
+
+```php
+#[RestController]
+#[RequestMapping(path: '/orders', version: '2+')]
+class OrderV2Controller {
+    #[GetMapping(path: '/{id}')]                 // 2.0 and later
+    public function get(#[PathVariable] int $id): array { /* ... */ }
+
+    #[GetMapping(path: '/{id}/lines', version: '2.1+')]
+    public function lines(#[PathVariable] int $id): array { /* ... */ }
+}
+```
+
+Every version of one path must use the same path variable names and types: `/orders/{id}` with `int $id` in each version, not `{id}` in one and `{orderId}` in another. Startup stops with `WINTER-APIVER-0005` otherwise, because the router could not compare the versions.
+
+Two endpoints with the same path, method and version stop startup with a `DuplicatePathException` (`WINTER-APIVER-0006`). A fixed `1.2` and a baseline `1.2+` on the same path are allowed, and the fixed one wins at exactly 1.2. A `version` while `winter.web.apiVersion` is not configured also stops startup (`WINTER-APIVER-0005`).
+
+## How a version is matched
+
+Among the endpoints for the path and method:
+
+1. A fixed version equal to the requested one wins.
+2. Otherwise the baseline with the highest version at or below the requested one wins.
+3. Otherwise a version-neutral endpoint wins. With the path strategy this step is skipped when the version came from the path.
+4. A request without a version and without a `defaultVersion` matches only version-neutral endpoints.
+
+With `supportedVersions: ["1.0", "1.1", "2.0"]`, the header strategy, `getV1` on `1.0+` and `getV2` on `2.0+`:
+
+| `API-Version` | Served by | Why |
+|---|---|---|
+| `1.0`, `1.1`, `v1.1` | `getV1` | the highest baseline at or below is 1.0 |
+| `2`, `2.0` | `getV2` | the highest baseline at or below is 2.0 |
+| `3.0` | 400 Unsupported API version | 3.0 is not supported, even though `2.0+` would match |
+| `abc`, `1.2.3.4` | 400 Invalid API version | not a version |
+| none, `defaultVersion: 1.0` | `getV1` | the default is used |
+| none, no default | 400 API version is required | every endpoint on the path is versioned |
+
+**Paths without versioned endpoints ignore the version.** A request to a path that has no versioned endpoint for its method is routed exactly as before versioning was on. The version is not read, so `?version=latest` on such a path is not an error, and no version headers are added.
+
+## Supported and default versions
+
+- `supportedVersions` lists the versions you serve. A version outside the list answers 400, even when a baseline would match it.
+- `detectSupportedVersions` (default `true`) also adds every version an endpoint declares: each fixed version and each baseline's own version.
+- `defaultVersion` is used when the request sends none. It must be a supported version.
+
+There is no "version required" switch. A request without a version fails only on a path whose endpoints are all versioned, and only when there is no `defaultVersion`. Framework routes such as `/actuator` and `/mcp` are version-neutral and never need one.
+
+## Errors
+
+| Problem type | Code | When |
+|---|---|---|
+| `api-version-invalid` | `WINTER-APIVER-0001` | the value is not a version |
+| `api-version-missing` | `WINTER-APIVER-0002` | no version, no default, and only versioned endpoints on the path |
+| `api-version-unsupported` | `WINTER-APIVER-0003` | the version is not in the supported list |
+| `api-version-not-acceptable` | `WINTER-APIVER-0004` | the version is supported, but no endpoint on this path accepts it |
+
+All four answer `400 Bad Request`, and the request's value is never repeated in the answer or the log. With [problem details](/winter-boot/web/problem-details) on, the last two also carry `supportedVersions`:
+
+```json
+{
+  "type": "https://errors.example.com/api-version-unsupported",
+  "title": "Unsupported API version",
+  "status": 400,
+  "detail": "Unsupported API version",
+  "supportedVersions": ["1.0.0", "1.1.0", "2.0.0"]
+}
+```
+
+These errors are sent before application interceptors run, like a 404. `afterCompletion()` still runs.
+
+## Deprecating a version (Deprecation, Sunset, Link)
+
+```yaml
+winter:
+  web:
+    apiVersion:
+      use:
+        header: API-Version
+      supportedVersions: ["1.0", "2.0"]
+      deprecations:
+        - version: "1.0"
+          deprecated: "2026-06-30T00:00:00Z"   # ISO-8601
+          sunset: "2027-01-31T00:00:00Z"
+          link: "https://developer.example.com/migrate-to-v2"
+```
+
+Every response served as version 1.0 gets:
+
+```http
+Deprecation: @1782777600
+Sunset: Sun, 31 Jan 2027 00:00:00 GMT
+Link: <https://developer.example.com/migrate-to-v2>; rel="deprecation"; type="text/html"
+```
+
+`Deprecation` (RFC 9745) carries the date as `@` plus Unix seconds, and `Sunset` (RFC 8594) is an HTTP date. A future date is still sent, to announce what is coming. `Link` is added next to any `Link` header your endpoint sets. The headers are also sent on a "not available for this endpoint" 400 for that version.
+
+A version past its sunset is **still served**. To stop serving it, remove it from `supportedVersions`. Dates must be ISO-8601, and `link` must be an `http(s)://` URL, or startup stops with `WINTER-APIVER-0005`.
+
+## Path versions, interceptors, routing path and CORS
+
+With `use: {path: 0}`, `GET /api/v2/orders/7` with context path `/api` is routed as `orders/7` with version 2.0. The segment is removed only when **both** of these hold:
+
+- the unchanged path matches no endpoint, and
+- the rest of the path has a versioned endpoint.
+
+So turning on the path strategy gives no existing route a new URL:
+
+- A route `/{tenant}/orders` still receives `/v2/orders` with `tenant = v2`.
+- A version-neutral route such as `/orders/health` is reachable only without a version segment. `/v2/orders/health` is a 404, and so are `/v1/mcp` and `/v1/actuator/env`.
+- `/7/orders` is never a version: the `v` prefix is required.
+
+A literal route segment at the version index that looks like a version (`/v1/legacy`) stops startup with `WINTER-APIVER-0005`, because it would be ambiguous.
+
+`HttpRequest::getUri()` is never rewritten, so controllers and `HandlerInterceptor` path patterns see the original URI, `/v2/...` included. The request attribute `winter.web.routingPath` (`DispatcherServlet::routingPathOf()`) holds the path routing matched, without the version segment, and security rules match on it. With the path strategy and at least one application interceptor, startup logs a WARNING about this.
+
+With CORS on:
+
+- `Deprecation`, `Sunset` and `Link` are added to `Access-Control-Expose-Headers` when `deprecations` are configured, so browser code can read them. Your own `exposedHeaders` are kept.
+- With the header strategy, add the header to `winter.web.cors.allowedHeaders`, or browsers cannot send it. Startup logs a WARNING when it is missing.
+- A preflight request is answered without a version, using the first endpoint on the path.
+
+## Reading the version in code
+
+A handler parameter typed `ApiVersion` receives the request's version. Declare it nullable (`?ApiVersion`) on a version-neutral endpoint, which may be called without one. The same value is in the request attribute `winter.apiVersion`.
+
+```php
+use dev\winterframework\web\version\ApiVersion;
+
+#[GetMapping(path: '/orders/{id}', version: '2.0+')]
+public function get(#[PathVariable] int $id, ApiVersion $version): array {
+    return ['id' => $id, 'servedAs' => (string)$version];   // "2.1.0"
+}
+```
+
+`ApiVersion` has `major`, `minor` and `patch`, `compareTo()`, `equals()`, and a canonical string form such as `1.2.0`.
+
+[MCP tools](/winter-boot/web/mcp-tools) on a versioned endpoint always run their own endpoint, whatever version header the MCP caller sent. The actuator `mappings` endpoint lists each route's `version`, or `null` when it has none.
+
+## Rolling out a new version
+
+1. Add the new methods with `version: 'N+'`, and add `N` to `supportedVersions`. Deploy the same configuration to every pod: a pod that does not know a version answers 400 for it.
+2. Move clients to the new version.
+3. Add a `deprecations` entry for the old version with a `sunset` date and a migration `link`.
+4. After the sunset, remove the old version from `supportedVersions`, and then its methods.
+
+<Aside type="note">
+Every value is read once at startup in the master process, before workers fork, so a bad configuration stops startup rather than each worker. The version a request asked for lives only on that request, so concurrent requests in one worker never see each other's version.
+</Aside>

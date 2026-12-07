@@ -41,12 +41,12 @@ Read [Dependency Injection](/winter-boot/core/dependency-injection) for full usa
 | Attribute | Namespace | Purpose |
 | --- | --- | --- |
 | `#[RestController]` | `dev\winterframework\stereotype` | Declares a REST controller bean. |
-| `#[RequestMapping]` | `dev\winterframework\stereotype\web` | Maps a class or method to an HTTP path. |
-| `#[GetMapping]` | `dev\winterframework\stereotype\web` | Maps a method to `GET`. |
-| `#[PostMapping]` | `dev\winterframework\stereotype\web` | Maps a method to `POST`. |
-| `#[PutMapping]` | `dev\winterframework\stereotype\web` | Maps a method to `PUT`. |
-| `#[PatchMapping]` | `dev\winterframework\stereotype\web` | Maps a method to `PATCH`. |
-| `#[DeleteMapping]` | `dev\winterframework\stereotype\web` | Maps a method to `DELETE`. |
+| `#[RequestMapping]` | `dev\winterframework\stereotype\web` | Maps a class or method to an HTTP path; `version` selects an [API version](/winter-boot/web/api-versioning) (2.4+). |
+| `#[GetMapping]` | `dev\winterframework\stereotype\web` | Maps a method to `GET`; `version` selects an API version (2.4+). |
+| `#[PostMapping]` | `dev\winterframework\stereotype\web` | Maps a method to `POST`; `version` selects an API version (2.4+). |
+| `#[PutMapping]` | `dev\winterframework\stereotype\web` | Maps a method to `PUT`; `version` selects an API version (2.4+). |
+| `#[PatchMapping]` | `dev\winterframework\stereotype\web` | Maps a method to `PATCH`; `version` selects an API version (2.4+). |
+| `#[DeleteMapping]` | `dev\winterframework\stereotype\web` | Maps a method to `DELETE`; `version` selects an API version (2.4+). |
 | `#[PathVariable]` | `dev\winterframework\stereotype\web` | Binds a URI path segment to a parameter. |
 | `#[RequestParam]` | `dev\winterframework\stereotype\web` | Binds a query, form, cookie, or header value to a parameter. |
 | `#[RequestBody]` | `dev\winterframework\stereotype\web` | Binds the parsed request body (JSON, XML, form, multipart) to a parameter. |

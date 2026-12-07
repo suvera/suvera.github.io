@@ -351,6 +351,8 @@ uses to find the page.
 
 To match the path the route was found by instead, read the **routing path** in `preHandle()` (2.4+): `DispatcherServlet::routingPathOf($request)` returns it without the context path and the query, with repeated slashes collapsed and one leading `/`, so `/api//orders/7?x=1` is `/orders/7`. Percent-encoding is not decoded, as routing does not decode it either. Security rules match this string.
 
+With [API path versioning](/winter-boot/web/api-versioning#path-versions-interceptors-routing-path-and-cors) (2.4+), patterns still see the `/v2/` segment in the raw URI (`^\/v\d+\/admin`), while the routing path has it removed when routing removed it (`/v2/admin/x` is `/admin/x`). Match the routing path to cover every version with one pattern.
+
 ## Route attributes (2.4+)
 
 An interceptor often needs to know which controller method a request is going
