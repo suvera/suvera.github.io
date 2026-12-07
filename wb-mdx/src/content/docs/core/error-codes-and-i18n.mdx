@@ -1,8 +1,8 @@
 ---
-title: "Error Codes: Stable Codes for Winter Boot Exceptions"
+title: "Error Codes and Translated Messages in Winter Boot"
 sidebar:
-  label: "Error Codes"
-description: "Winter Boot 2.4 gives framework exceptions a stable error code such as WINTER-WEB-0001, lets you define your own codes as enums, and checks every code at startup."
+  label: "Error Codes & i18n"
+description: "Winter Boot 2.4 gives framework exceptions a stable error code such as WINTER-WEB-0001, lets you define your own codes as enums, puts codes in error bodies and logs, and translates error messages from YAML bundles."
 ---
 
 import { Aside } from '@astrojs/starlight/components';
@@ -28,7 +28,7 @@ This helps because:
 Winter Boot 2.4 gives framework errors a stable code, such as `WINTER-WEB-0001` for an unknown route. Exception messages are written for humans and may change between versions; codes stay the same once a version ships, so dashboards, alerts and clients can match on them. You can define codes for your own exceptions the same way.
 
 <Aside>
-In 2.4 every framework error carries a specific code (`getWinterErrorCode()`): each throw site and each exception class has its own, and a test in the framework keeps it that way. Error response bodies, MCP errors and exception log lines carry the code too (see [Codes in responses and logs](#codes-in-responses-and-logs-24)); one setting turns each off. Translated messages are not available yet. Exception messages and HTTP statuses are unchanged.
+In 2.4 every framework error carries a specific code (`getWinterErrorCode()`): each throw site and each exception class has its own, and a test in the framework keeps it that way. Error response bodies, MCP errors and exception log lines carry the code too (see [Codes in responses and logs](#codes-in-responses-and-logs-24)); one setting turns each off. Error and validation messages can be [translated](#translated-error-messages-24) when you turn i18n on. Exception messages and HTTP statuses are unchanged.
 </Aside>
 
 ## Error codes (2.4+)
@@ -126,6 +126,70 @@ winter:
   logging:
     errorCodePrefix: false   # no "[code] " at the start of exception log lines
 ```
+
+## Translated error messages (2.4+)
+
+People who use your API may not read English. With i18n on, an error answers in the language their client asks for, if you have written that translation.
+
+The client says which languages it prefers in the `Accept-Language` header. Winter Boot picks the best one you support and looks the message up in your **bundles**: small YAML files that map an error code or a key to a sentence.
+
+```yaml
+winter:
+  i18n:
+    enabled: true                  # default false: nothing is translated or resolved
+    defaultLocale: en              # the language of messages.yml and of code outside requests
+    supportedLocales: [en, de]     # the allowlist; defaultLocale is always in it
+    directory: i18n                # under each config directory
+    basename: messages             # messages.yml, messages_de.yml, messages_de_AT.yml
+    resolvers: [header]            # Accept-Language; or register a "localeResolver" bean
+    acceptLanguage:
+      maxLength: 256               # a longer header is ignored (default locale)
+      maxEntries: 10               # ranges after the 10th are ignored
+```
+
+`config/i18n/messages_de.yml`:
+
+```yaml
+WINTER-WEB-0001: "Kein Endpunkt für {method} {path}"
+WINTER-WEB-0010: "Pflichtparameter „{name}“ fehlt"
+WINTER-WEB-0010.title: "Ungültige Anfrage"       # problem details title
+SHOP-ORDER-0001: "Bestellung {id} existiert nicht"
+constraint:                                       # nested maps are flattened: constraint.NotBlank
+  NotBlank: "darf nicht leer sein"
+  Length: "Länge muss zwischen {min} und {max} liegen"
+  Length.min: "Länge muss mindestens {min} sein"   # #[Length(min: 3)]
+  Length.max: "Länge darf höchstens {max} sein"    # #[Length(max: 32)]
+app.city.required: "Stadt fehlt"
+```
+
+A request with `Accept-Language: de-AT, en;q=0.5` that misses the `n` parameter then gets:
+
+```json
+{"timestamp":"…","status":400,"message":"Bad Request","error":"Pflichtparameter „n“ fehlt","code":"WINTER-WEB-0010"}
+```
+
+with `Content-Language: de` and `Vary: Accept-Language`.
+
+**What is translated.**
+
+- The text of a coded 4xx (`error`, or `detail` and `title` in problem details mode) and of a deliberate 503, when a bundle has its code. Otherwise the text is exactly what it was without i18n.
+- Validation field messages: a built-in constraint's default message has the key `constraint.<Code>` (`constraint.NotBlank`) with `{name}`, `{min}` and `{max}`; `Length`, `Size` and `Range` with only a lower or only an upper bound use `constraint.<Code>.min` or `constraint.<Code>.max`; a message written as `{some.key}`, such as `#[NotBlank(message: '{app.city.required}')]`, has the key `some.key`. A message you wrote yourself in plain text is never translated.
+- Never: the reason phrase (`message`), an application exception without a code (`WINTER-APP-0000`), an unexpected 5xx, an `ErrorResponseException` you built, MCP texts and log lines.
+
+**Lookup.** A request for `de-AT` tries `de-AT`, then `de`, then the default locale; the first bundle that has the key answers. `{name}` placeholders are replaced in one pass, so a value that contains `{x}` stays as it is. A translation of an error code may only use placeholders the English template has; one that uses others is ignored at startup with a WARNING. A translation whose placeholder has no value for this error is not used, and the text stays as before. `{method}` is a standard method name (else `OTHER`) and `{path}` the percent-encoded path without the query string; no other request data becomes a placeholder value.
+
+**Files.** Bundles are read once at startup, before the server starts its workers (under php-fpm or another classic SAPI, at every process start, so keep them small): `messages.yml` (and `messages_en.yml`) for the default locale, `messages_<locale>.yml` for each supported locale and its shorter forms (`de_AT`, then `de`). With several config directories, later ones override keys of earlier ones. A missing file is fine. A file over 1 MiB, one that is not a map, a key outside `[A-Za-z0-9._-]` (up to 128 characters) or a value that is not a string of up to 2048 characters stops startup with `WINTER-I18N-0003`. A bad `winter.i18n` key stops it with `WINTER-I18N-0001`, a bad locale with `WINTER-I18N-0002`.
+
+**Your own code.** Autowire `dev\winterframework\i18n\LocaleContext` and `MessageSource`:
+
+```php
+$locale = $this->locales->current();                                   // the request's locale, or the default
+$text = $this->messages->getMessage('app.welcome', ['name' => $n], $locale, 'Welcome, {name}');
+```
+
+Outside a request (CLI, `#[Scheduled]`, `#[Async]`) `current()` is the default locale. The locale is resolved at most once per request and only when something needs it.
+
+**Your own resolver.** Register a bean named `localeResolver` that implements `dev\winterframework\i18n\LocaleResolver` (for example to read a user setting). Its answer is still checked against `supportedLocales`; `null`, an unsupported locale or an exception means the default locale.
 
 ## Defining your own codes (2.4+)
 

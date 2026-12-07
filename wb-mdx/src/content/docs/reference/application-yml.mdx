@@ -105,6 +105,16 @@ winter:
             maxAge: 1800
     logging:                      # optional, 2.4+
         errorCodePrefix: true
+    i18n:                         # optional, 2.4+
+        enabled: false
+        defaultLocale: en
+        supportedLocales: [en]
+        directory: i18n
+        basename: messages
+        resolvers: [header]
+        acceptLanguage:
+            maxLength: 256
+            maxEntries: 10
     rest:
         timeout: 10.0
         connect-timeout: 5.0
@@ -248,6 +258,7 @@ winter:
 - `web.validation.*` (2.4+): request validation with constraint attributes. `enabled`: validate request bodies, query parameters and path variables automatically, default `true` (`false` turns it off; `#[Validated]` and the `Validator` bean keep working). `maxErrors`: violations reported per request, default `50` (the rest are dropped and the body says `"truncated": true`). `maxDepth`: `#[Valid]` nesting depth, default `16` (deeper adds a `Valid.depth` violation). `maxElements`: list elements visited per validation, default `10000` (beyond adds `Valid.size`). Documented in [Validation](/winter-boot/web/validation#limits).
 - `web.problemdetails.*` (2.4+): RFC 9457 error bodies. `enabled`: framework errors are answered as `application/problem+json`, default `false` (the legacy `{timestamp, status, message, error}` body). `typeBaseUri`: base URI of the framework problem types (`{typeBaseUri}not-found`), default `""` = `about:blank`; an invalid URI fails at boot. `includeInstance`: add `instance` (the request path, no query string), default `true`. `includeTimestamp`: add a `timestamp` member, default `false`. Documented in [Problem Details](/winter-boot/web/problem-details).
 - `web.error.includeCode` (2.4+): when `true`, every framework error body (legacy JSON and problem details) carries `code`, and `incidentId` on an unexpected 5xx; MCP JSON-RPC errors carry `data.winterCode` and tool errors `_meta.winterCode`; a refused CORS preflight gets a coded body. `false` restores the pre-2.4 bodies byte for byte. Default `true`. Documented in [Error Codes](/winter-boot/core/error-codes-and-i18n#codes-in-responses-and-logs-24).
+- `i18n.*` (2.4+): translated error and validation messages. `enabled`: default `false` (no locale is resolved, nothing is read). `defaultLocale`: default `en`, the locale of `<basename>.yml`. `supportedLocales`: the allowlist, default `[en]`; `defaultLocale` is always added. `directory` (default `i18n`) and `basename` (default `messages`): where bundles are read, under each config directory. `resolvers`: `[header]` (Accept-Language), the only built-in; a `localeResolver` bean replaces it. `acceptLanguage.maxLength` (default 256) and `acceptLanguage.maxEntries` (default 10) bound the header. Unknown keys and bad values stop startup (`WINTER-I18N-0001`/`0002`). Documented in [Error Codes & i18n](/winter-boot/core/error-codes-and-i18n#translated-error-messages-24).
 - `logging.errorCodePrefix` (2.4+): when `true`, exception log lines (`logException()`, `logEx()`) start with `[<code>] `. `false` restores the pre-2.4 lines. Default `true`. The one logging switch in `application.yml`; the rest of logging lives in `logger.yml`. Documented in [Error Codes](/winter-boot/core/error-codes-and-i18n#codes-in-responses-and-logs-24).
 - `web.strictStatusCodes` (2.4+): when `true`, a path that exists for other methods answers 405 with an `Allow` header (else 404), and a `consumes` mismatch answers 415 (else 400). Default `false`. Documented in [Problem Details](/winter-boot/web/problem-details#405-and-415-strictstatuscodes).
 - `web.apiVersion.*` (2.4+): API versioning, off unless a key is set. `use`: exactly one of `header` (a header name), `query` (a parameter name) or `path` (the segment index after the context path, `v`-prefixed). `supportedVersions`: the versions served, default `[]`. `detectSupportedVersions`: also serve every version an endpoint declares, default `true`. `defaultVersion`: used when the request sends none, must be supported, default none. `vary`: send `Vary: <header>` with the header strategy, default `true`. `deprecations`: entries `{version, deprecated, sunset, link}` (ISO-8601 dates, `http(s)` link) sending `Deprecation`, `Sunset` and `Link`. An unknown key, `use.mediaType`, `parser` or `supportedVersionsHeader` stops startup (`WINTER-APIVER-0005`). Documented in [API Versioning](/winter-boot/web/api-versioning).

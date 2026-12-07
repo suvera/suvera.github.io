@@ -189,6 +189,8 @@ Messages are templates. `{min}` and `{max}` are replaced with the attribute's ow
 #[Length(min: 3, max: 32, message: '{name} needs {min} to {max} characters')]
 ```
 
+Since 2.4, messages can be [translated](/winter-boot/core/error-codes-and-i18n#translated-error-messages-24): a default message under the bundle key `constraint.<Code>` (`constraint.Length`), and a message written as a key in braces, such as `message: '{app.username.taken}'`, under that key. A plain message you wrote is never translated.
+
 ## Groups
 
 A constraint without `groups:` belongs to the `Default` group (`Groups::DEFAULT`). HTTP validation checks `Default`. To check other groups on one endpoint, list them on the body parameter:
