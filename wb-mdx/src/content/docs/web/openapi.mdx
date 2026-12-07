@@ -123,6 +123,7 @@ Defaults are never published for secrets. A parameter marked `#[\SensitiveParame
 
 - `#[RequestBody] string` is `text/plain` (or each `consumes` type).
 - `#[RequestBody] SomeDto` is described with its JSON names (`#[JsonProperty]`), `listClass` and required properties, exactly as the server binds it. Without `consumes` it lists the four types the server parses: JSON, form, multipart and XML.
+- Uploaded files (`HttpUploadedFile` parameters) are not described in this release; add them with an `OperationCustomizer`.
 
 ### Validation constraints
 
@@ -152,7 +153,7 @@ The success response comes from the return type:
 | `array` with a `@return` type (`list<...>`, `array{...}`) | `application/json` with that schema |
 | `array` without `@return` | `application/json`, any value (and a DEBUG line at startup) |
 | `ResponseEntity`, a `JsonSerializable` class | `application/json`, any value: describe it with `#[ApiResponse]` |
-| `StreamingResponseEntity` | `application/octet-stream` |
+| `StreamingResponseEntity` | `application/octet-stream`; with `#[ApiResponse(200, type: Item::class, mediaType: 'text/event-stream')]`, a string body with the event's schema in `x-itemSchema` |
 | `SplFileInfo` | `application/octet-stream` with `Content-Disposition` |
 | `View` | `text/html` |
 | any other class | any value, and a startup WARNING: Winter Boot does not render such an object as JSON |
@@ -194,7 +195,7 @@ DTO classes become `components/schemas` entries named by their short class name,
 class OrderView { /* ... */ }
 ```
 
-Two classes with one explicit name stop startup (`WINTER-OPENAPI-0004`). A class used both as a request body and as a response body is described twice, because its JSON shape differs: the request form keeps the name, and the response form gets a `Response` suffix (`CreateOrderResponse`).
+A class whose only framework attribute is `#[Schema]` is never made a bean, so a DTO with constructor arguments is fine in a scanned namespace. Two classes with one explicit name stop startup (`WINTER-OPENAPI-0004`). A class used both as a request body and as a response body is described twice, because its JSON shape differs: the request form keeps the name, and the response form gets a `Response` suffix (`CreateOrderResponse`).
 
 ## Security schemes
 
@@ -264,7 +265,7 @@ The routes are registered when the web context is built, so a path clash fails t
 - Every answer carries `ETag`, `Cache-Control: no-cache` and `X-Content-Type-Options: nosniff`, and a matching `If-None-Match` gets `304`.
 - Other methods get `405` with `Allow: GET`.
 
-Any error while building stops startup. One startup INFO line per document gives its operation and schema counts.
+Under php-fpm, where nothing outlives a request, the documents are built on every request that reaches the application while the feature is on. Any error while building stops startup. One startup INFO line per document gives its operation and schema counts.
 
 ## Configuration
 
