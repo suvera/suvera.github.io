@@ -134,6 +134,10 @@
 <td>extensions</td>
 <td>Additional members, e.g. <code dir="auto">errors</code> for validation or <code dir="auto">allowed</code> for 405.</td>
 </tr>
+<tr>
+<td><code dir="auto">code</code>, <code dir="auto">incidentId</code></td>
+<td>2.4+: the <a href="/winter-boot/core/error-codes-and-i18n#codes-in-responses-and-logs-24">error code</a>, and an incident id on an unexpected 5xx. Off with <code dir="auto">winter.web.error.includeCode: false</code>.</td>
+</tr>
 </tbody>
 </table>
 <div class="sl-heading-wrapper level-h2"><h2 id="framework-problem-types">Framework problem types</h2><a class="sl-anchor-link" href="#framework-problem-types"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Framework problem types”</span></a></div>
@@ -276,4 +280,4 @@
 <li>Plan for problem details becoming the default in 3.0.</li>
 </ul>
 <p>Errors that never pass through the error controller keep their own format: interceptor vetoes (use <code dir="auto">ResponseEntity::problem()</code>), CORS preflight refusals (403 without body), the MCP endpoint (JSON-RPC errors), WebSocket close codes, and errors after a streamed response has started.</p>
-<p>Each problem response counts in the Prometheus counter <code dir="auto">http_error_responses</code>, labelled <code dir="auto">status</code> and <code dir="auto">type</code>: the framework slug, <code dir="auto">about:blank</code>, or <code dir="auto">custom</code> for every other type URI (never the URI itself).</p></div><footer class="custom-footer astro-jcka2nzi"><div class="copyright astro-jcka2nzi">&copy; 2026 suvera.xyz</div><div class="trademark astro-jcka2nzi">Spring and Spring Boot are trademarks of their respective owners. Winter Boot is an independent open-source project and is not affiliated with, endorsed by, or sponsored by them.</div></footer></div></div></main></div></div></div></div></body></html>
+<p>Each problem response counts in the Prometheus counter <code dir="auto">http_error_responses</code>, labelled <code dir="auto">status</code>, <code dir="auto">type</code> (the framework slug, <code dir="auto">about:blank</code>, or <code dir="auto">custom</code> for every other type URI, never the URI itself) and, since 2.4, <code dir="auto">error_code</code> (a framework code, <code dir="auto">app</code> for any other code, <code dir="auto">none</code>).</p></div><footer class="custom-footer astro-jcka2nzi"><div class="copyright astro-jcka2nzi">&copy; 2026 suvera.xyz</div><div class="trademark astro-jcka2nzi">Spring and Spring Boot are trademarks of their respective owners. Winter Boot is an independent open-source project and is not affiliated with, endorsed by, or sponsored by them.</div></footer></div></div></main></div></div></div></div></body></html>

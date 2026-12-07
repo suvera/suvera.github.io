@@ -28,7 +28,7 @@ This helps because:
 Winter Boot 2.4 gives framework errors a stable code, such as `WINTER-WEB-0001` for an unknown route. Exception messages are written for humans and may change between versions; codes stay the same once a version ships, so dashboards, alerts and clients can match on them. You can define codes for your own exceptions the same way.
 
 <Aside>
-In 2.4 every framework error carries a specific code (`getWinterErrorCode()`): each throw site and each exception class has its own, and a test in the framework keeps it that way. Response bodies, log lines and translated messages do not carry codes yet. Exception messages, HTTP statuses and response bodies are unchanged.
+In 2.4 every framework error carries a specific code (`getWinterErrorCode()`): each throw site and each exception class has its own, and a test in the framework keeps it that way. Error response bodies, MCP errors and exception log lines carry the code too (see [Codes in responses and logs](#codes-in-responses-and-logs-24)); one setting turns each off. Translated messages are not available yet. Exception messages and HTTP statuses are unchanged.
 </Aside>
 
 ## Error codes (2.4+)
@@ -69,6 +69,63 @@ try {
 - `ErrorCodes::of($e)` works for any throwable; it answers `WINTER-CORE-0001` for exceptions that carry no code.
 
 Framework code that threw a PHP built-in exception now throws a coded subclass of it, such as `WinterInvalidArgumentException` (namespace `dev\winterframework\exception\builtin`). The message is the same, and existing `catch (\InvalidArgumentException $e)` blocks still match.
+
+## Codes in responses and logs (2.4+)
+
+A client that gets an error can read its code from the body, and support can find the matching log line.
+
+**Error bodies.** Every error body the framework writes gains a `code` member:
+
+```json
+{"timestamp":"2026-12-07T10:00:00Z","status":404,"message":"Not Found","error":"Could not find Requested URI [GET]orders/7","code":"WINTER-WEB-0001"}
+```
+
+In [problem details](/winter-boot/web/problem-details) mode `code` (and `incidentId`) are extension members, added before your `ProblemDetailCustomizer` runs, so it can change them.
+
+| Error | `code` | Also |
+| --- | --- | --- |
+| A 4xx from the framework, or from an exception with a code | its own code, e.g. `WINTER-WEB-0010` | |
+| A 4xx from an application exception without a code | `WINTER-APP-0000` | one WARNING per exception class |
+| A deliberate rejection: rate limit (429), concurrency limit, open circuit breaker, load shedding (503) | its own code, e.g. `WINTER-RETRY-0002` | `Retry-After` as before |
+| A 5xx `HttpRestException` your application threw | its code, else `WINTER-APP-0000`; the message is still shown | `incidentId` |
+| Any other 5xx (a database error, a bug) | always `WINTER-WEB-0500`; no detail | `incidentId` |
+| An `ErrorResponseException` you built | its own `code` property, else `WINTER-APP-0000` | |
+| A refused CORS preflight (403) | `WINTER-WEB-0403`; before 2.4 this answer had no body. It goes through the error controller, so a custom `errorController` bean sees it | |
+| `ResponseEntity::getUnauthorizedBody()` (401) | `WINTER-WEB-0401` | |
+| A response body that cannot be encoded as JSON | `WINTER-WEB-0500` in the normal JSON error body (before 2.4: a plain-text message) | `incidentId` |
+
+**Why an unexpected 5xx says only `WINTER-WEB-0500`.** Its real code names an internal part, such as `WINTER-PDBC-0007` (no database connection). A caller cannot act on that, and it tells outsiders how your service is built. The body therefore carries `WINTER-WEB-0500` and an `incidentId`, and the ERROR log carries both:
+
+```text
+[WINTER-PDBC-0007] incident=4bf92f3577b34da6 dev\winterframework\pdbc\ex\CannotGetConnectionException
+```
+
+The incident id is the OpenTelemetry trace id when [tracing](/winter-boot/ops/telemetry) is on, else 16 random hex digits. When a user reports the id, search the log for `incident=<id>`.
+
+The `errors` list of a [validation](/winter-boot/web/validation) failure keeps its own per-field `code` values (`NotBlank`, `Length`). They have no dashes, so they never look like an error code.
+
+**MCP.** A JSON-RPC error gains `data.winterCode`: `WINTER-MCP-0004` for invalid arguments, `WINTER-MCP-0002` for an unknown resource, `WINTER-MCP-0011` for a malformed request, `WINTER-MCP-0012` for an unknown method, `WINTER-MCP-0500` for an internal error. A tool error (`isError: true`) keeps its text and gains `_meta.winterCode`: `WINTER-MCP-0005` when the call was denied, `WINTER-MCP-0500` for an internal error, otherwise the tool exception's own code (`WINTER-APP-0000` when it has none). `_meta` is MCP's own extension member, so clients that don't read it are not affected.
+
+**Log lines.** `logException()` and `logEx()` start the message with the code:
+
+```text
+[WINTER-WEB-0010] Request failed. Bad Request: parameter "n" is required. on File ...
+```
+
+A foreign exception logs `[WINTER-CORE-0001]`. Log lines are never translated.
+
+**Metrics.** In problem details mode, the `http_error_responses` counter has an `error_code` label: the framework code, `app` for any other code, or `none`.
+
+**Turning it off.** Each switch restores the pre-2.4 output byte for byte:
+
+```yaml
+winter:
+  web:
+    error:
+      includeCode: false     # no code / incidentId in bodies, no MCP winterCode, no CORS 403 body
+  logging:
+    errorCodePrefix: false   # no "[code] " at the start of exception log lines
+```
 
 ## Defining your own codes (2.4+)
 

@@ -86,6 +86,8 @@ winter:
             includeInstance: true
             includeTimestamp: false
         strictStatusCodes: false  # optional, 2.4+
+        error:                    # optional, 2.4+
+            includeCode: true
         apiVersion:               # optional, 2.4+ (absent = versioning off)
             use:
                 header: API-Version   # exactly one of header | query | path
@@ -101,6 +103,8 @@ winter:
             exposedHeaders: []
             allowCredentials: false
             maxAge: 1800
+    logging:                      # optional, 2.4+
+        errorCodePrefix: true
     rest:
         timeout: 10.0
         connect-timeout: 5.0
@@ -243,6 +247,8 @@ winter:
 - `web.json.prettyPrint`: when `false` (default since 2.1.2), JSON response bodies are compact; set `true` to indent them. Documented in [REST Controllers](/winter-boot/web/rest-controllers).
 - `web.validation.*` (2.4+): request validation with constraint attributes. `enabled`: validate request bodies, query parameters and path variables automatically, default `true` (`false` turns it off; `#[Validated]` and the `Validator` bean keep working). `maxErrors`: violations reported per request, default `50` (the rest are dropped and the body says `"truncated": true`). `maxDepth`: `#[Valid]` nesting depth, default `16` (deeper adds a `Valid.depth` violation). `maxElements`: list elements visited per validation, default `10000` (beyond adds `Valid.size`). Documented in [Validation](/winter-boot/web/validation#limits).
 - `web.problemdetails.*` (2.4+): RFC 9457 error bodies. `enabled`: framework errors are answered as `application/problem+json`, default `false` (the legacy `{timestamp, status, message, error}` body). `typeBaseUri`: base URI of the framework problem types (`{typeBaseUri}not-found`), default `""` = `about:blank`; an invalid URI fails at boot. `includeInstance`: add `instance` (the request path, no query string), default `true`. `includeTimestamp`: add a `timestamp` member, default `false`. Documented in [Problem Details](/winter-boot/web/problem-details).
+- `web.error.includeCode` (2.4+): when `true`, every framework error body (legacy JSON and problem details) carries `code`, and `incidentId` on an unexpected 5xx; MCP JSON-RPC errors carry `data.winterCode` and tool errors `_meta.winterCode`; a refused CORS preflight gets a coded body. `false` restores the pre-2.4 bodies byte for byte. Default `true`. Documented in [Error Codes](/winter-boot/core/error-codes-and-i18n#codes-in-responses-and-logs-24).
+- `logging.errorCodePrefix` (2.4+): when `true`, exception log lines (`logException()`, `logEx()`) start with `[<code>] `. `false` restores the pre-2.4 lines. Default `true`. The one logging switch in `application.yml`; the rest of logging lives in `logger.yml`. Documented in [Error Codes](/winter-boot/core/error-codes-and-i18n#codes-in-responses-and-logs-24).
 - `web.strictStatusCodes` (2.4+): when `true`, a path that exists for other methods answers 405 with an `Allow` header (else 404), and a `consumes` mismatch answers 415 (else 400). Default `false`. Documented in [Problem Details](/winter-boot/web/problem-details#405-and-415-strictstatuscodes).
 - `web.apiVersion.*` (2.4+): API versioning, off unless a key is set. `use`: exactly one of `header` (a header name), `query` (a parameter name) or `path` (the segment index after the context path, `v`-prefixed). `supportedVersions`: the versions served, default `[]`. `detectSupportedVersions`: also serve every version an endpoint declares, default `true`. `defaultVersion`: used when the request sends none, must be supported, default none. `vary`: send `Vary: <header>` with the header strategy, default `true`. `deprecations`: entries `{version, deprecated, sunset, link}` (ISO-8601 dates, `http(s)` link) sending `Deprecation`, `Sunset` and `Link`. An unknown key, `use.mediaType`, `parser` or `supportedVersionsHeader` stops startup (`WINTER-APIVER-0005`). Documented in [API Versioning](/winter-boot/web/api-versioning).
 - `web.cors.*`: Cross-Origin Resource Sharing, off unless `allowedOrigins` is non-empty. `allowedOrigins`: exact origins (`https://app.example.com`) browsers may call from; `*` allows any origin but is refused together with `allowCredentials` (CORS then stays off and an error is logged). `allowedMethods`: methods a cross-origin request may use (checked on preflights and on simple requests), default `GET, HEAD, POST, PUT, PATCH, DELETE`; `*` = any method. `allowedHeaders`: request headers a preflight may ask for, default `Content-Type, Authorization, Accept, X-Requested-With` (`*` = any well-formed header). `exposedHeaders`: response headers scripts may read, default none. `allowCredentials`: send `Access-Control-Allow-Credentials: true`, default `false`. `maxAge`: seconds a browser may cache a preflight, default `1800`, capped at `86400`. Lists may also be comma-separated strings. Documented in [REST Controllers](/winter-boot/web/rest-controllers#cors).
@@ -336,7 +342,7 @@ Modules are loaded in order; a module's `init()` interceptors run before the app
 
 ### Logging (separate file)
 
-Logging is not configured in `application.yml`; it lives in `logger.yml` in the same config directory. Documented in [Logging](/winter-boot/ops/logging).
+Logging is configured in `logger.yml` in the same config directory, not in `application.yml`; the one exception is `winter.logging.errorCodePrefix` (2.4+, see above). Documented in [Logging](/winter-boot/ops/logging).
 
 ### `propertySources`
 

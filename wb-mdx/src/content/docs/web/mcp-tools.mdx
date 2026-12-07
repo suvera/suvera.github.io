@@ -781,6 +781,8 @@ class CatalogService
 
 Throw `McpToolArgumentException` (namespace `dev\winterframework\mcp\exception`) for problems the model can fix, such as a value out of range. Its message goes to the model, so keep secrets and large inputs out of it.
 
+Since 2.4 an `isError` result also carries the [error code](/winter-boot/core/error-codes-and-i18n#codes-in-responses-and-logs-24) in `_meta.winterCode` (`WINTER-MCP-0004` invalid arguments, `WINTER-MCP-0005` denied, `WINTER-MCP-0500` internal, otherwise the exception's own code), and a JSON-RPC error carries it in `data.winterCode`. The text is unchanged. `winter.web.error.includeCode: false` turns both off.
+
 ## Authentication
 
 MCP doesn't add its own login. Tool calls are authenticated by the **same mechanisms your app already uses**, with no MCP-specific code: `HandlerInterceptor` and `ControllerInterceptor`.

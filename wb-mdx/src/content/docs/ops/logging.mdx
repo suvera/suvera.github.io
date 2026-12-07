@@ -85,6 +85,8 @@ Winter Boot separates errors your server should fix from errors the client cause
 
 To see the DEBUG lines for one area, raise its level in `logger.yml`, for example `dev\winterframework\core\web: DEBUG` under `custom_level`.
 
+Since 2.4, exception lines written by `logException()` and `logEx()` start with the [error code](/winter-boot/core/error-codes-and-i18n#codes-in-responses-and-logs-24), e.g. `[WINTER-WEB-0010] `, and an unexpected 5xx logs `[<code>] incident=<id>` with the `incidentId` the client received. `winter.logging.errorCodePrefix: false` in `application.yml` turns the prefix off.
+
 ## Request Trace Logging
 
 Set `winter.web.request.enableTrace: true` in `application.yml` (default `false`) to log two `INFO` lines per HTTP exchange from the dispatcher:

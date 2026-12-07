@@ -80,6 +80,7 @@ Content-Type: application/problem+json
 | `detail` | A human-readable explanation of this occurrence. Omitted when there is none. |
 | `instance` | The request path, without the query string, percent-encoded. |
 | extensions | Additional members, e.g. `errors` for validation or `allowed` for 405. |
+| `code`, `incidentId` | 2.4+: the [error code](/winter-boot/core/error-codes-and-i18n#codes-in-responses-and-logs-24), and an incident id on an unexpected 5xx. Off with `winter.web.error.includeCode: false`. |
 
 ## Framework problem types
 
@@ -224,4 +225,4 @@ Since 2.4, framework 404s and binding 400s reach error controllers as `HttpRestE
 
 Errors that never pass through the error controller keep their own format: interceptor vetoes (use `ResponseEntity::problem()`), CORS preflight refusals (403 without body), the MCP endpoint (JSON-RPC errors), WebSocket close codes, and errors after a streamed response has started.
 
-Each problem response counts in the Prometheus counter `http_error_responses`, labelled `status` and `type`: the framework slug, `about:blank`, or `custom` for every other type URI (never the URI itself).
+Each problem response counts in the Prometheus counter `http_error_responses`, labelled `status`, `type` (the framework slug, `about:blank`, or `custom` for every other type URI, never the URI itself) and, since 2.4, `error_code` (a framework code, `app` for any other code, `none`).
