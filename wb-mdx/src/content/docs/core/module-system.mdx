@@ -44,6 +44,18 @@ class MyCustomModule implements WinterModule {
 - **`begin()`** `void`
   Called after **all modules are loaded** and the application context is fully ready. Use this hook to open connections, start background processes, or subscribe to events.
 
+### Headless boots (2.4+)
+
+Some tools need to look at an application without running it, for example to list its routes or generate code during an image build, where no database or broker is reachable. `WinterHeadlessWebApplication` builds the whole context for such a tool and returns:
+
+```php
+$boot = new WinterHeadlessWebApplication();
+$boot->run(MyApplication::class);
+$routes = $boot->getWebContext()->getRequestMappingRegistry();
+```
+
+In a headless boot every module's `init()` runs, but `begin()` runs only for modules that implement `dev\winterframework\core\app\HeadlessSafeModule`. Implement that marker interface (instead of `WinterModule`) only when your `begin()` opens no connection, file, timer or process. The boot also ignores `eager: true`, builds no rate-limit stores or HTTP client groups, runs no `#[OnApplicationReady]` beans and starts no server, so the process ends when the tool does.
+
 ### Attributes that need your module (2.4+)
 
 An attribute is a label in your code, such as `#[Secured]`. A label only works

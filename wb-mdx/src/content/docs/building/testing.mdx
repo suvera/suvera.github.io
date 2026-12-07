@@ -305,6 +305,68 @@ final class GreetingServiceTest extends TestCase
 
 The context is built once and shared by every test in the run, just as beans are shared in the real application. Tests that change shared state (a database row, a cache entry) should clean it up, or rely on the fresh in-memory SQLite database each run starts with.
 
+## Test doubles with `WinterTestApplication` (2.4+)
+
+Sometimes a test must not talk to the real thing: a payment provider, a mail server, another team's API. A test double is a stand-in that behaves the way the test needs. From 2.4, `WinterTestApplication` boots the context for tests and lets you swap beans for test doubles before anything uses them.
+
+```php title="tests/bootstrap.php"
+<?php
+require __DIR__ . '/../vendor/autoload.php';
+
+use com\example\myapp\tests\TestApplication;
+use dev\winterframework\test\WinterTestApplication;
+
+WinterTestApplication::boot(TestApplication::class);
+```
+
+It replaces the hand-written bootstrap above: it hides PHPUnit's command-line arguments from the framework, loads and begins the modules, runs `#[OnApplicationReady]` beans, and switches off the idle-check timer so the test run can end. In a test, `WinterTestApplication::current()->getApplicationContext()` gives the context.
+
+Mark a class in the tests namespace with `#[TestBean]` to make it the bean for a type:
+
+```php title="tests/FakePaymentGateway.php"
+use dev\winterframework\stereotype\test\TestBean;
+use dev\winterframework\test\ResettableTestBean;
+
+#[TestBean(replaces: PaymentGateway::class)]
+class FakePaymentGateway implements PaymentGateway, ResettableTestBean {
+    public array $charges = [];
+
+    public function charge(int $cents): string {
+        $this->charges[] = $cents;
+        return 'ok';
+    }
+
+    public function reset(): void {
+        $this->charges = [];
+    }
+}
+```
+
+Every bean that autowires `PaymentGateway` now gets the fake, also with `eager: true`, and so does a lookup by the replaced bean's name. The fake is built by the container, so its own `#[Autowired]` properties work. An `#[HttpExchange]` client can be replaced the same way; it then needs no client group configuration.
+
+You can also pass objects, by type or by bean name, and single properties:
+
+```php
+WinterTestApplication::boot(TestApplication::class,
+    beans: [MailSender::class => new RecordingMailSender(), 'auditLog' => new MemoryAuditLog()],
+    properties: ['winter.web.problemdetails.enabled' => true]);
+```
+
+Property keys are flat (`a.b.c`), and values are used as given: `$env.` references are not resolved in them. The real bean a double replaces is never built, even with `eager: true`.
+
+Call `WinterTestApplication::current()->resetTestBeans()` in `setUp()` to call `reset()` on every double that implements `ResettableTestBean`.
+
+Rules:
+
+- One context per process. `boot()` again with the same arguments returns the same context; other arguments throw `WINTER-TEST-0003`. Run suites that need different starters in separate processes (`phpunit --process-isolation`, paratest).
+- A boot failure is thrown again by every later `boot()` call, so each test reports the real cause.
+- `ApplicationContext`, `AopInterceptorRegistry` and `ApplicationLogger` cannot be replaced (`WINTER-TEST-0005`); two doubles for one type, or an object of the wrong type, stop the boot (`WINTER-TEST-0006`); so does a module that already built the real bean in its `init()` (`WINTER-TEST-0007`).
+- Doubles cannot be added after the boot: beans already hold their dependencies. Put per-test behaviour in the fake.
+
+<Aside type="caution">
+`#[TestBean]` works only in a boot started by `WinterTestApplication`. If a normal application scans a namespace with a `#[TestBean]` class, startup stops with `WINTER-TEST-0008`, so a fake can never run in production. Keep test doubles in the tests namespace.
+</Aside>
+
 ## Run the tests
 
 ```bash
