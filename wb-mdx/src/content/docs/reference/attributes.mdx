@@ -51,11 +51,16 @@ Read [Dependency Injection](/winter-boot/core/dependency-injection) for full usa
 | `#[RequestParam]` | `dev\winterframework\stereotype\web` | Binds a query, form, cookie, or header value to a parameter. |
 | `#[RequestBody]` | `dev\winterframework\stereotype\web` | Binds the parsed request body (JSON, XML, form, multipart) to a parameter. |
 | `#[WebSocketController]` | `dev\winterframework\stereotype\web` | Declares a WebSocket handler bean (`implements WebSocketHandler`) on a path; turns the HTTP server into a WebSocket server on the same port (2.3+). |
+| `#[HttpExchange]` | `dev\winterframework\stereotype\web\client` | Declares an interface as an HTTP client bean (base `url`, `client` group, `headers`); on a method, any HTTP method (2.4+). |
+| `#[GetExchange]`, `#[PostExchange]`, `#[PutExchange]`, `#[PatchExchange]`, `#[DeleteExchange]`, `#[HeadExchange]` | `dev\winterframework\stereotype\web\client` | Maps an HTTP client interface method to a request (2.4+). |
+| `#[StreamExchange]` | `dev\winterframework\stereotype\web\client` | Reads an HTTP client response as a stream (`decoder: 'sse'` or `'raw'`) (2.4+). |
+| `#[ResponseBody]` | `dev\winterframework\stereotype\web\client` | The body type of a `ResponseEntity` returned by an HTTP client method (2.4+). |
+| `#[RequestHeader]`, `#[CookieValue]` | `dev\winterframework\stereotype\web` | Sends a parameter as a header or cookie from an HTTP client method (2.4+). |
 | `#[McpTool]` | `dev\winterframework\stereotype\mcp` | Serves a REST endpoint or a service method as a Model Context Protocol tool on `POST /mcp`. |
 | `#[McpResource]` | `dev\winterframework\stereotype\mcp` | Serves a service method as an MCP resource: a fixed URI or a URI template (2.1.7+). |
 | `#[McpPrompt]` | `dev\winterframework\stereotype\mcp` | Serves a service method as an MCP prompt template (2.1.7+). |
 
-See [REST Controllers](/winter-boot/web/rest-controllers), [Request Mapping](/winter-boot/web/request-mapping), [MCP Tools](/winter-boot/web/mcp-tools) and [WebSockets](/winter-boot/web/websockets).
+See [REST Controllers](/winter-boot/web/rest-controllers), [Request Mapping](/winter-boot/web/request-mapping), [HTTP Clients](/winter-boot/web/http-clients), [MCP Tools](/winter-boot/web/mcp-tools) and [WebSockets](/winter-boot/web/websockets).
 
 Error responses in the RFC 9457 `application/problem+json` format (2.4+) need no attribute: they are switched on in `application.yml`. See [Problem Details](/winter-boot/web/problem-details).
 

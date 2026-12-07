@@ -1,0 +1,221 @@
+---
+title: "Declarative HTTP Clients"
+sidebar:
+  label: "HTTP Clients"
+  order: 7
+description: "Winter Boot 2.4: describe a remote API as a PHP interface with #[HttpExchange] and inject it like any bean. Client groups share base URL, timeouts, auth, interceptors and retries; requests never block a Swoole worker."
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Think of ordering from a restaurant menu. You do not walk into the kitchen and tell the cook how to boil water; you point at "soup, large" and the waiter takes care of the rest. A declarative HTTP client works the same way. You write down the menu, a PHP interface whose methods say "GET this path, with these values", and Winter Boot plays the waiter: it builds the request, sends it, reads the answer and gives you a PHP object back.
+
+```php
+#[HttpExchange(url: '/repos', client: 'github')]
+interface GitHubClient {
+    #[GetExchange('/{owner}/{repo}')]
+    public function getRepo(#[PathVariable] string $owner, #[PathVariable] string $repo): Repo;
+}
+
+#[Service]
+class RepoService {
+    #[Autowired]
+    private GitHubClient $github;
+
+    public function stars(string $owner, string $repo): int {
+        return $this->github->getRepo($owner, $repo)->stars;
+    }
+}
+```
+
+This helps because:
+
+- There is no URL building, header copying or `json_decode()` in your services; the interface is the documentation of the remote API.
+- Every client of one remote service shares one place for its base URL, timeouts, credentials, retries and metrics.
+- Mistakes such as a path variable without a parameter, or a body on a `GET`, stop the application at startup instead of failing in production.
+- Calls run on Swoole coroutines like [`RestTemplate`](/winter-boot/web/rest-template), so a slow remote service never blocks a worker.
+
+Available from Winter Boot 2.4.
+
+## Declaring a client
+
+Put `#[HttpExchange]` on an interface in a scanned namespace. Winter Boot generates a class that implements it and registers it as a bean, by the interface and by name (the interface's short name with a lower-case first letter, or `name:`).
+
+| `#[HttpExchange]` parameter | Meaning |
+| --- | --- |
+| `url` | Path prefix for every method, or an absolute URL. `${property}` placeholders are resolved from `application.yml`. |
+| `client` | The client group (see below). Default `default`. |
+| `name` | Bean name. |
+| `headers` | Headers sent by every method. |
+| `accept`, `contentType` | Defaults for every method. |
+
+Each method carries exactly one of `#[GetExchange]`, `#[PostExchange]`, `#[PutExchange]`, `#[PatchExchange]`, `#[DeleteExchange]`, `#[HeadExchange]` or `#[HttpExchange(method: ...)]`. They take the path (with `{name}` variables), `headers`, `accept`, and where it makes sense `contentType`, `nullOn404` and `idempotent`.
+
+Parameters are bound with these attributes (the first and last are the ones controllers use too):
+
+| Attribute | Sends the value as |
+| --- | --- |
+| `#[PathVariable]` | A path segment, percent-encoded (`/` too). |
+| `#[RequestParam]` | A query parameter; `null` is left out, and an `array` is sent as `name[0]=a&name[1]=b`. With `source: 'post'`, a form field: the body is then `application/x-www-form-urlencoded`. |
+| `#[RequestHeader]` | A header. An `array` parameter adds several headers. CR or LF in a value is refused. |
+| `#[CookieValue]` | A cookie. |
+| `#[RequestBody]` | The body: a `string` as `text/plain`, anything else as JSON (DTO properties use their `#[JsonProperty]` names). |
+
+Trailing parameters with default values that the caller did not pass are not sent at all, so the remote service applies its own default. When a call uses named arguments and skips a parameter before one it passes, PHP fills in the skipped one, and it is sent with its declared default.
+
+```php
+/** @return list<Repo> */
+#[GetExchange('/{owner}', accept: ['application/vnd.github+json'])]
+public function list(
+    #[PathVariable] string $owner,
+    #[RequestParam(name: 'per_page')] int $perPage = 30,
+    #[RequestParam] ?string $sort = null,
+): array;
+
+#[PostExchange('/{owner}/{repo}/issues')]
+#[ResponseBody('array{number: int}')]
+public function createIssue(#[PathVariable] string $owner, #[PathVariable] string $repo,
+                            #[RequestBody] NewIssue $issue): ResponseEntity;
+```
+
+## What a method can return
+
+| Return type | Result |
+| --- | --- |
+| `void` | The body is ignored. |
+| `string` | The raw body. |
+| `int`, `float`, `bool`, `array` | The decoded JSON value. |
+| A class | A DTO filled from the JSON object. |
+| `list<Repo>`, `array<string, Repo>` (in `@return`) | A list or map of DTOs. |
+| A backed enum | The enum case of the JSON value. |
+| `HttpHeaders` | The response headers (useful with `#[HeadExchange]`). |
+| `ResponseEntity` | Status, headers and body; `#[ResponseBody('type')]` says how to map the body. |
+| `StreamExchangeResult` | A streamed call (see below). |
+
+A nullable return type gives `null` for an empty `204` body. With `nullOn404: true` (which needs a nullable return), a `404` gives `null` too; without it a `404` is an error like any other. When the body cannot be mapped to the return type, the call fails with `WINTER-HTTPCL-0020`; the message never contains the body.
+
+## Errors
+
+A status of 400 or more throws `HttpClientErrorException` (4xx) or `HttpServerErrorException` (5xx), the same exceptions `RestTemplate` throws. `getStatusCode()` and `getResponseBody()` give the details; the exception message does not include the body.
+
+To turn statuses into your own exceptions, set an error mapper on the group (see the configurer below). It runs before `nullOn404`; returning `null` keeps the default behaviour. A group with `throwOnError: false` never throws for a status: every method of its clients must then return `ResponseEntity`, which startup checks.
+
+## Client groups
+
+A group holds what all clients of one remote service share. Configure it under `winter.http.clients.groups.<name>`; a client names its group with `client:`. A group a client uses must be configured, except `default`.
+
+```yaml title="application.yml"
+winter:
+    http:
+        clients:
+            groups:
+                github:
+                    baseUrl: https://api.github.com
+                    timeout: 5
+                    connectTimeout: 2
+                    headers:
+                        User-Agent: my-service
+                    auth:
+                        type: bearer
+                        token: "$env.GITHUB_TOKEN"   # needs the env property source
+                    propagate:
+                        headers: [X-Request-Id, traceparent]
+                    interceptors: [tenantInterceptor]
+```
+
+| Key | Meaning |
+| --- | --- |
+| `baseUrl` | Prepended to the interface's relative `url`. `http` or `https` only. |
+| `timeout`, `connectTimeout`, `streamIdleTimeout` | Seconds; default the `winter.rest.*` values. |
+| `headers.<Name>` | Headers on every request. Interface and method headers win. |
+| `throwOnError` | Default `true`. See [Errors](#errors). |
+| `restTemplate` | Bean name of a `RestTemplate` to copy settings from. The bean itself is never changed. |
+| `transport` | Bean name of a `RestClientTransport` (cannot be combined with `restTemplate`). |
+| `transportTrusted` | Must be `true` for a custom transport to receive credentials; set it only when the transport never re-sends headers to a redirect target. |
+| `interceptors` | Bean names of `HttpClientInterceptor`s, in order. |
+| `auth.type` | `none` (default), `bearer` (`auth.token`), `basic` (`auth.username`, `auth.password`) or `header` (`auth.name`, `auth.value`). |
+| `propagate.headers` | Headers copied from the incoming request when the call runs inside one. `Authorization`, `Cookie`, `Proxy-Authorization` and `Host` are refused. |
+| `propagate.cookies` | Copy the incoming `Cookie` header. Needs `propagate.trustedHosts`. |
+| `propagate.trustedHosts` | Hosts (`api.example.com` or `*.example.com`) that may receive cookies, and static credentials besides the `baseUrl` host. |
+
+An unknown key stops startup. Groups are built in the master process before workers start, so a missing bean or an invalid value is found at once.
+
+<Aside type="caution">
+Static credentials (`auth.*`) are sent only to the `baseUrl` host and the hosts in `propagate.trustedHosts`; propagated cookies only to `propagate.trustedHosts`, which `propagate.cookies` therefore needs. A client with an absolute `url` on another host stops startup with `WINTER-HTTPCL-0010`, and an interceptor cannot move a request to another scheme, host or port (`WINTER-HTTPCL-0023`).
+</Aside>
+
+## Interceptors and configurers
+
+An `HttpClientInterceptor` sees each request and its response, and may change headers, path and query:
+
+```php
+#[Component(name: 'tenantInterceptor')]
+class TenantInterceptor implements HttpClientInterceptor {
+    public function intercept(ClientRequest $request, ClientExecution $next): ClientResponse {
+        return $next->execute($request->withHeader('X-Tenant', Tenant::current()));
+    }
+}
+```
+
+An `HttpClientGroupConfigurer` bean is called once per group at startup to add interceptors, set an error mapper or change the base URL in code:
+
+```php
+#[Configuration]
+class ClientSetup implements HttpClientGroupConfigurer {
+    public function configure(string $group, RestTemplate $template, HttpClientGroupSpec $spec): void {
+        if ($group === 'github') {
+            $spec->setErrorMapper(new GitHubErrors());
+        }
+    }
+}
+```
+
+The order of a call is: your interceptors (group configuration first, then configurers), then the built-in ones (propagated headers, static auth, trace context, metrics), then `RestRequestCustomizer`s on the group's template, then the transport. Static auth runs after your interceptors, so it checks the host the request finally goes to. Every call records `http_client_request_duration` and `http_client_errors` with the path template (never the real path) as label, and carries the OpenTelemetry trace context when telemetry is on.
+
+## Retries
+
+Add `#[Retryable]` (see [Retries](/winter-boot/ops/resilience)) to a method. A client retries timeouts and connection errors, and the statuses `408`, `429`, `502`, `503` and `504`. A `Retry-After` header sets the wait, capped at `maxBackoffMs`. Other statuses, mapping errors and exceptions from interceptors are not retried.
+
+`POST` and `PATCH` are not safe to repeat, so a retry on them needs `idempotent: true` on the exchange attribute; startup checks this. `fallbackMethod` cannot be used on an interface.
+
+## Streaming
+
+`#[StreamExchange]` reads the response piece by piece, as [`exchangeStream()`](/winter-boot/web/rest-template#streaming-responses) does. The method takes exactly one `callable` that receives each item, may take a `CancellationToken`, and returns `StreamExchangeResult`. `decoder: 'sse'` gives `SseEvent` objects; `'raw'` gives the chunks as strings.
+
+```php
+#[PostExchange('/chat')]
+#[StreamExchange(decoder: 'sse')]
+public function chat(#[RequestBody] array $request, callable $onEvent, ?CancellationToken $cancel = null): StreamExchangeResult;
+```
+
+A streamed call is retried only until the first item reaches your callable.
+
+## Generated classes
+
+The implementation of each interface is a generated PHP file, written once in the master process and loaded by every worker; a worker reload does not write it again. The file is checked byte for byte before it is loaded.
+
+| Key | Meaning |
+| --- | --- |
+| `winter.http.clients.proxyDir` | Absolute directory for the files. Default a private directory under the system temp directory. It must be owned by the user running the server and not writable by others. |
+| `winter.http.clients.proxyMode` | `auto` (default): write a file when it is missing or out of date. `always`: write every time. `pregenerated`: never write; a missing or different file stops startup. |
+
+The default directory is under `/tmp`, which works in most containers. With a read-only root filesystem, point `proxyDir` at a writable volume (for example a Kubernetes `emptyDir`) and keep `auto`. `pregenerated` suits a directory that an earlier run with `auto` already filled and that you ship as is; a command that generates the files without starting the application is not in this release.
+
+## Testing
+
+`RecordingTransport` and `HttpExchangeTestFactory` (namespace `dev\winterframework\test\web\client`) build a client without starting the server:
+
+```php
+$transport = (new RecordingTransport())->respondJson(200, ['id' => 1, 'full_name' => 'a/b']);
+$client = HttpExchangeTestFactory::create(GitHubClient::class, $transport, 'https://api.test');
+
+$repo = $client->getRepo('a', 'b');
+$this->assertSame('https://api.test/repos/a/b', $transport->lastRequest()->url);
+```
+
+A call with no queued answer fails with `WINTER-HTTPCL-0030`.
+
+## Not in this release
+
+- `auth.type: relay` (forwarding the caller's token) needs the security module's token relay, and the `apiVersion` keys need API versioning. Both stop startup rather than send a call without them.
+- A command to generate the classes without starting the application (see [Generated classes](#generated-classes)).

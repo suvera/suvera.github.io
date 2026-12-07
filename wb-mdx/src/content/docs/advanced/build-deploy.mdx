@@ -122,6 +122,8 @@ docker build -t my-winter-service:latest .
 docker run -p 8080:8080 -v "$(pwd)/config":/config my-winter-service:latest
 ```
 
+If the application has [declarative HTTP clients](/winter-boot/web/http-clients) (2.4+) and runs with a read-only root filesystem, set `winter.http.clients.proxyDir` to a writable volume: their generated classes are written there at startup.
+
 Remember to set `server.address: 0.0.0.0` in the mounted `application.yml`, otherwise the server is not reachable from outside the container.
 
 #### Key Considerations
