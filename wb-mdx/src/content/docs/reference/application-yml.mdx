@@ -105,6 +105,11 @@ winter:
         timeout: 10.0
         connect-timeout: 5.0
         stream-idle-timeout: 60.0
+        api-version:              # optional, 2.4+
+            insert: ""            # header | query | path ; "" = off
+            name: API-Version
+            index: 0
+            default: ""
     task:
         async:
             poolSize: 1
@@ -214,7 +219,8 @@ winter:
 - `rest.timeout`: overall RestTemplate request timeout in seconds (not used by streamed calls). Default `10.0`. Documented in [RestTemplate](/winter-boot/web/rest-template).
 - `rest.stream-idle-timeout` (2.3+): for streamed calls (`exchangeStream()`), the longest silence between two reads, not a total budget. Default `60.0`. Documented in [RestTemplate](/winter-boot/web/rest-template#errors-and-timeouts).
 - `rest.connect-timeout`: RestTemplate connect timeout in seconds. Default `5.0`. Documented in [RestTemplate](/winter-boot/web/rest-template).
-- `http.clients.groups.<name>.*` (2.4+): client groups of `#[HttpExchange]` interfaces: `baseUrl`, `timeout`, `connectTimeout`, `streamIdleTimeout` (default the `rest.*` values), `headers.<Name>`, `throwOnError` (default `true`), `restTemplate` (a bean to copy settings from; never changed), `transport` (a `RestClientTransport` bean), `transportTrusted` (default `false`; needed for credentials over a custom transport), `interceptors` (bean names), `auth.type` (`none`, `bearer` with `auth.token`, `basic` with `auth.username`/`auth.password`, `header` with `auth.name`/`auth.value`), `propagate.headers`, `propagate.cookies` (default `false`), `propagate.trustedHosts`. A group a client uses must be configured unless it is `default`; unknown keys, `auth.type: relay` and `apiVersion.*` stop startup (`WINTER-HTTPCL-0012`). Documented in [HTTP Clients](/winter-boot/web/http-clients#client-groups).
+- `rest.api-version.*` (2.4+): the default `RestTemplate` sends an API version. `insert`: `header`, `query` or `path`, default `""` (off). `name`: header or query name, default `API-Version` (`version` for `query`). `index`: path segment index, default `0`. `default`: the version sent unless `withApiVersion()` sets another, default none. Unknown keys and bad values stop startup (`WINTER-APIVER-0005`). Documented in [RestTemplate](/winter-boot/web/rest-template#api-versions-24).
+- `http.clients.groups.<name>.*` (2.4+): client groups of `#[HttpExchange]` interfaces: `baseUrl`, `timeout`, `connectTimeout`, `streamIdleTimeout` (default the `rest.*` values), `headers.<Name>`, `throwOnError` (default `true`), `restTemplate` (a bean to copy settings from; never changed), `transport` (a `RestClientTransport` bean), `transportTrusted` (default `false`; needed for credentials over a custom transport), `interceptors` (bean names), `auth.type` (`none`, `bearer` with `auth.token`, `basic` with `auth.username`/`auth.password`, `header` with `auth.name`/`auth.value`), `propagate.headers`, `propagate.cookies` (default `false`), `propagate.trustedHosts`, `apiVersion.{insert,name,index,default}` (like `rest.api-version.*`, on the group's own template). A group a client uses must be configured unless it is `default`; unknown keys and `auth.type: relay` stop startup (`WINTER-HTTPCL-0012`). Documented in [HTTP Clients](/winter-boot/web/http-clients#client-groups).
 - `http.clients.proxyDir` (2.4+): absolute directory of the generated client classes. Default a private directory under the system temp directory. Documented in [HTTP Clients](/winter-boot/web/http-clients#generated-classes).
 - `http.clients.proxyMode` (2.4+): `auto` (default, write missing or stale files), `always` or `pregenerated` (never write; a missing or different file stops startup; generate the files with `vendor/bin/winter-http-proxies.php`; the directory may belong to root). Documented in [HTTP Clients](/winter-boot/web/http-clients#generated-classes).
 - `task.async.*`: async worker pool size, queue capacity, argument size limit, per-worker concurrency, and queue storage. Documented in [Async Tasks](/winter-boot/async/async-tasks).

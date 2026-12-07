@@ -154,6 +154,44 @@ winter:
         connect-timeout: 5.0
 ```
 
+## API versions (2.4+)
+
+When the service you call is versioned, the template can add the version to every call. Choose where it goes with an `ApiVersionInserter`:
+
+```php
+use dev\winterframework\web\client\ApiVersionInserter;
+
+$rest->setApiVersionInserter(ApiVersionInserter::header('API-Version'));   // API-Version: 1.1
+// ApiVersionInserter::query('version')  -> ?version=1.1
+// ApiVersionInserter::path(0)           -> /v1.1/orders/7
+$rest->setDefaultApiVersion('1.1');
+```
+
+For one call, use `withApiVersion()`. It returns a copy that sends that version and leaves the shared bean unchanged, so it is safe inside a request handler where many coroutines use the same template:
+
+```php
+$order = $this->rest->withApiVersion('2.0')
+    ->getForObject('https://orders.internal/orders/{id}', uriVars: ['id' => $id]);
+```
+
+The inserter is a `RestRequestCustomizer`, the per-call hook added with `addRequestCustomizer()`, so it runs with your other customizers in the order they were added. A version must look like `1`, `1.2` or `1.2.3`, optionally starting with `v`. Anything else throws `RestClientException` (`WINTER-APIVER-0007`) before a request is sent. Without an inserter, the version methods do nothing. The path inserter adds a `v` when the version has none.
+
+The template's version is a default. When the request already carries one in the same place, it is kept: a header with the inserter's name, a query parameter with its name, or a `vN` segment at its path index. So a single call or an `#[HttpExchange]` method can ask for another version by setting that header or parameter itself.
+
+The default `RestTemplate` bean reads `winter.rest.api-version`:
+
+```yaml
+winter:
+    rest:
+        api-version:
+            insert: header      # header | query | path ; empty = off
+            name: API-Version   # header or query parameter name
+            index: 0            # path segment index
+            default: "1.1"      # quote it: YAML reads 1.10 as 1.1
+```
+
+An unknown key, `insert: mediaType` or a value that is not a version stops startup (`WINTER-APIVER-0005`). These keys configure only the framework's default bean: a `RestTemplate` your application defines with `#[Bean]` does not read them, so call `setApiVersionInserter()` on it yourself. [HTTP client groups](/winter-boot/web/http-clients#client-groups) take the same keys under `apiVersion`. See [API Versioning](/winter-boot/web/api-versioning) for the server side.
+
 ## Streaming responses
 
 `exchangeStream()` (2.3+) decodes the response body as it arrives and hands each item to a callback, instead of returning the body whole: an AI model's token stream, server-sent events, or JSON lines.

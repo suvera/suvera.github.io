@@ -201,6 +201,10 @@ public function get(#[PathVariable] int $id, ApiVersion $version): array {
 
 [MCP tools](/winter-boot/web/mcp-tools) on a versioned endpoint always run their own endpoint, whatever version header the MCP caller sent. The actuator `mappings` endpoint lists each route's `version`, or `null` when it has none.
 
+## Calling versioned APIs with RestTemplate
+
+`RestTemplate` can send a version too, as a header, a query parameter or a path segment. Set `winter.rest.api-version` for the default bean, or `apiVersion` on an [HTTP client group](/winter-boot/web/http-clients#client-groups). Use `withApiVersion('2.0')` for one call. [RestTemplate: API versions](/winter-boot/web/rest-template#api-versions-24) has the details.
+
 ## Rolling out a new version
 
 1. Add the new methods with `version: 'N+'`, and add `N` to `supportedVersions`. Deploy the same configuration to every pod: a pod that does not know a version answers 400 for it.

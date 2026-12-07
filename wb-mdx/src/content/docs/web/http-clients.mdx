@@ -137,6 +137,8 @@ winter:
 | `propagate.headers` | Headers copied from the incoming request when the call runs inside one. `Authorization`, `Cookie`, `Proxy-Authorization` and `Host` are refused. |
 | `propagate.cookies` | Copy the incoming `Cookie` header. Needs `propagate.trustedHosts`. |
 | `propagate.trustedHosts` | Hosts (`api.example.com` or `*.example.com`) that may receive cookies, and static credentials besides the `baseUrl` host. |
+| `apiVersion.insert` | Send an [API version](/winter-boot/web/rest-template#api-versions-24) on every call: `header`, `query` or `path`. Empty (default) sends none. |
+| `apiVersion.name`, `apiVersion.index`, `apiVersion.default` | The header or query name (default `API-Version`, or `version` for `query`), the path segment index (default `0`), and the version to send. |
 
 An unknown key stops startup. Groups are built in the master process before workers start, so a missing bean or an invalid value is found at once.
 
@@ -231,4 +233,4 @@ A call with no queued answer fails with `WINTER-HTTPCL-0030`.
 
 ## Not in this release
 
-`auth.type: relay` (forwarding the caller's token) needs the security module's token relay, and the `apiVersion` keys need API versioning. Both stop startup rather than send a call without them.
+`auth.type: relay` (forwarding the caller's token) needs the security module's token relay. It stops startup rather than send a call without the token.
