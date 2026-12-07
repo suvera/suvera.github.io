@@ -132,7 +132,7 @@ Defaults are never published for secrets. A parameter marked `#[\SensitiveParame
 | Constraint | Keywords |
 |---|---|
 | `NotNull` | adds the property to `required`, removes `null` from the type |
-| `NotBlank` | `required`, `minLength: 1`, `pattern: "\S"` |
+| `NotBlank` | `required`, `minLength: 1`, `pattern: "\S"` (on a path variable, an `allOf` with the route's own pattern) |
 | `NotEmpty` | `required`, `minLength: 1` or `minItems: 1` |
 | `Length(min, max)` | `minLength`, `maxLength` |
 | `Size(min, max)` | `minItems`, `maxItems` |
@@ -195,7 +195,7 @@ DTO classes become `components/schemas` entries named by their short class name,
 class OrderView { /* ... */ }
 ```
 
-A class whose only framework attribute is `#[Schema]` is never made a bean, so a DTO with constructor arguments is fine in a scanned namespace. Two classes with one explicit name stop startup (`WINTER-OPENAPI-0004`). A class used both as a request body and as a response body is described twice, because its JSON shape differs: the request form keeps the name, and the response form gets a `Response` suffix (`CreateOrderResponse`).
+A class whose only class-level stereotype is `#[Schema]` is never made a bean (with `#[Component]` or another stereotype next to it, it still is), so a DTO with constructor arguments is fine in a scanned namespace. Two classes with one explicit name stop startup (`WINTER-OPENAPI-0004`). A class used both as a request body and as a response body is described twice, because its JSON shape differs: the request form keeps the name, and the response form gets a `Response` suffix (`CreateOrderResponse`).
 
 ## Security schemes
 
