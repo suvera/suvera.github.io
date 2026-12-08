@@ -62,7 +62,7 @@ class SupportController
 }
 ```
 
-`prompt()` starts a new request. You can build it up with `system()`, `user()`, `messages()`, `tools()`, `model()`, `maxTokens()`, `maxIterations()`, `maxRunTokens()` and `cancel()`. Each request runs once.
+`prompt()` starts a new request. You can build it up with `system()`, `user()`, `messages()`, `tools()`, `model()`, `maxTokens()`, `maxIterations()`, `maxRunTokens()`, `options()` and `cancel()`. Each request runs once. `options(new ChatOptions(model:, maxTokens:, effort:))` sets several at once and is checked the same way: `maxTokens` below 1, an unknown `effort`, or `effort` with a provider other than `anthropic` throws `WinterInvalidArgumentException` (`WINTER-AI-0098`) before anything is sent.
 
 ## Streaming to a browser
 
@@ -131,9 +131,11 @@ Each model call is one iteration. After each call:
 | asked for tools | the tools run, and the next iteration starts |
 | refused (`stop_reason: refusal`, `content_filter`) | `AiRefusalException`, and that turn's tools never run |
 | hit `maxTokens` | `Completed` with `finishReason: length`; that turn's tool calls are answered "not executed" and never run |
-| still asks for tools after `maxIterations` calls | `MaxIterationsExceededException` |
-| the run's tokens reached `maxRunTokens` | `BudgetExceededException` before the next call |
+| still asks for tools after `maxIterations` calls | `MaxIterationsExceededException`; that turn's tools never run |
+| the run's tokens reached `maxRunTokens` | `BudgetExceededException` before the next call; if that turn asked for tools, they never run |
 | cancelled (token, sink returned `false`) | `Cancelled` (`call()` throws `RunCancelledException`) |
+
+A tool's result is only read by a next model call, so tools never run when no further call is allowed: no side effect happens for a run that then fails. Their calls are answered "not executed: maxIterations reached" (or `maxRunTokens`) in the history.
 
 `$result->messages` holds the whole history of the run. To continue the conversation, pass it back with `->messages(...$previous->messages)` on the next request. Within one run, Claude's thinking blocks are sent back unchanged, and only to the same provider and model. History you pass in is sent without thinking blocks, because a thinking block is only valid in the exact conversation that produced it. A refused turn is not kept, and a cancelled turn keeps only its text, so the history can always be sent again.
 

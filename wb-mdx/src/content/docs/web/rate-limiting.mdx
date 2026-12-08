@@ -152,7 +152,7 @@ winter:
 
 - If the connection is not from a listed proxy, the connection's address is the client. A forged header changes nothing.
 - Otherwise the header is read from right to left. Trusted proxies are skipped; the first address that is not a trusted proxy is the client.
-- An entry that is not an address stops the walk at the last trusted proxy. A header longer than 1 KB or with more than 20 entries is ignored.
+- An entry that is not an address stops the walk at the last trusted proxy. Only the last 1 KB and the last 20 entries of the header are read, so padding the header cannot hide a client behind its proxy.
 - `::ffff:1.2.3.4` is treated as `1.2.3.4`. An entry that is not an address or CIDR stops startup (`WINTER-RATE-0010`).
 
 `HttpRequest::getRemoteAddr()` is unchanged: it is always the connection's address.

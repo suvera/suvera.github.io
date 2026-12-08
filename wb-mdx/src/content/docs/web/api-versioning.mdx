@@ -186,7 +186,7 @@ With CORS on:
 
 ## Reading the version in code
 
-A handler parameter typed `ApiVersion` receives the request's version. Declare it nullable (`?ApiVersion`) on a version-neutral endpoint, which may be called without one. The same value is in the request attribute `winter.apiVersion`.
+A handler parameter typed `ApiVersion` receives the request's version. Declare it nullable (`?ApiVersion`) on a version-neutral endpoint, which may be called without one: a non-nullable `ApiVersion` parameter there stops startup with `WINTER-APIVER-0005`. The same value is in the request attribute `winter.apiVersion`.
 
 ```php
 use dev\winterframework\web\version\ApiVersion;
