@@ -127,7 +127,7 @@
 <tbody>
 <tr>
 <td><code dir="auto">#[PathVariable]</code></td>
-<td>A path segment, percent-encoded (<code dir="auto">/</code> too).</td>
+<td>A path segment, percent-encoded (<code dir="auto">/</code> too). A value of exactly <code dir="auto">.</code> or <code dir="auto">..</code> is refused (<code dir="auto">WINTER-REST-0010</code>), because it would move the request to another path.</td>
 </tr>
 <tr>
 <td><code dir="auto">#[RequestParam]</code></td>

@@ -303,7 +303,11 @@ order”.</p>
 with <code dir="auto">WINTER-SEC-0010</code>.</li>
 <li>They are never PHP code. Anything else, such as <code dir="auto">$x</code>, <code dir="auto">;</code> or an unknown
 function, is refused.</li>
-<li>An anonymous caller never matches a <code dir="auto">principal.*</code> comparison.</li>
+<li>An anonymous caller never matches a <code dir="auto">principal.*</code> comparison, a role, scope or
+authority function, <code dir="auto">isAuthenticated()</code> or <code dir="auto">hasPermission</code>, and <code dir="auto">not</code> does not
+change that: <code dir="auto">not hasRole('suspended')</code> means “a logged-in user who is not
+suspended”, so an anonymous call gets <code dir="auto">401</code>. Only another <code dir="auto">or</code> branch such as
+<code dir="auto">isAnonymous()</code> or <code dir="auto">permitAll()</code> lets an anonymous caller in.</li>
 <li>If evaluation fails, for example because a getter throws, the answer is “no”.</li>
 <li>On a class, an expression may not use method arguments.</li>
 <li><code dir="auto">principal</code> and <code dir="auto">target</code> are reserved names and cannot be parameter names.</li>
@@ -353,6 +357,12 @@ requests arrive at the same moment, only one download happens and the others
 wait for it.</li>
 <li>A token signed with a new key (key rotation) triggers one early refetch, at
 most once per <code dir="auto">refetchMinIntervalSeconds</code>.</li>
+<li>After a failed download the next one waits <code dir="auto">refetchMinIntervalSeconds</code> too, so an
+identity provider that is down is not called on every request. Cached keys keep
+being used meanwhile, up to <code dir="auto">maxStaleSeconds</code>.</li>
+<li>Keys without a <code dir="auto">kid</code> are all kept. A token without a <code dir="auto">kid</code> uses the one key that
+fits its algorithm. Two keys with the same <code dir="auto">kid</code>: the first is used and a warning
+is logged.</li>
 <li><code dir="auto">jwksUri</code> must use <code dir="auto">https</code>. Plain <code dir="auto">http</code> is allowed only for <code dir="auto">localhost</code>, and
 only in the profiles listed in <code dir="auto">relaxedProfiles</code> (default <code dir="auto">dev</code>, <code dir="auto">test</code>).</li>
 </ul>

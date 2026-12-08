@@ -199,7 +199,11 @@ order".
   with `WINTER-SEC-0010`.
 - They are never PHP code. Anything else, such as `$x`, `;` or an unknown
   function, is refused.
-- An anonymous caller never matches a `principal.*` comparison.
+- An anonymous caller never matches a `principal.*` comparison, a role, scope or
+  authority function, `isAuthenticated()` or `hasPermission`, and `not` does not
+  change that: `not hasRole('suspended')` means "a logged-in user who is not
+  suspended", so an anonymous call gets `401`. Only another `or` branch such as
+  `isAnonymous()` or `permitAll()` lets an anonymous caller in.
 - If evaluation fails, for example because a getter throws, the answer is "no".
 - On a class, an expression may not use method arguments.
 - `principal` and `target` are reserved names and cannot be parameter names.
@@ -300,6 +304,12 @@ security:
   wait for it.
 - A token signed with a new key (key rotation) triggers one early refetch, at
   most once per `refetchMinIntervalSeconds`.
+- After a failed download the next one waits `refetchMinIntervalSeconds` too, so an
+  identity provider that is down is not called on every request. Cached keys keep
+  being used meanwhile, up to `maxStaleSeconds`.
+- Keys without a `kid` are all kept. A token without a `kid` uses the one key that
+  fits its algorithm. Two keys with the same `kid`: the first is used and a warning
+  is logged.
 - `jwksUri` must use `https`. Plain `http` is allowed only for `localhost`, and
   only in the profiles listed in `relaxedProfiles` (default `dev`, `test`).
 

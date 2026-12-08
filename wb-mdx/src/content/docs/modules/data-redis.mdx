@@ -206,4 +206,4 @@ Besides the templates, the Redis module provides:
 
 ## Rate limits across pods
 
-With this module enabled, `#[RateLimited]` can count in Redis, so a limit of 100 means 100 for the whole cluster, not 100 per pod. Set `winter.resilience.ratelimit.store: redis`; the store uses the first `phpredis.singles` template, or the one named in `winter.resilience.ratelimit.redis.template`. It needs Winter Boot 2.4 or later and `server.swoole.hook_flags` with TCP hooks. See [Rate Limiting](/winter-boot/web/rate-limiting#where-limits-are-stored).
+With this module enabled, `#[RateLimited]` can count in Redis, so a limit of 100 means 100 for the whole cluster, not 100 per pod. Set `winter.resilience.ratelimit.store: redis`; the store uses the first `phpredis.singles` template, or the one named in `winter.resilience.ratelimit.redis.template`. If that template does not exist, startup stops (`WINTER-REDIS-0008`), also when only some limits choose `store: redis` themselves. It needs Winter Boot 2.4 or later and `server.swoole.hook_flags` with TCP hooks. See [Rate Limiting](/winter-boot/web/rate-limiting#where-limits-are-stored).

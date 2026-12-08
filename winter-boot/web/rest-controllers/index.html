@@ -472,7 +472,7 @@ the framework fills it in, the same way it fills in <code dir="auto">HttpRequest
 <ul>
 <li>The attribute alone switches CORS on for the route, even when <code dir="auto">winter.web.cors</code> is not configured. With no origin at any level (its own or global), the route sends no CORS header.</li>
 <li>Like the global config, it never rejects a request. It only decides which CORS headers are sent, and a preflight from a disallowed origin gets <code dir="auto">403</code>.</li>
-<li>A preflight (<code dir="auto">OPTIONS</code>) uses the policy of the route named by <code dir="auto">Access-Control-Request-Method</code> on the same path, so list the same <code dir="auto">origins</code> for every method of a path that browsers call.</li>
+<li>A preflight (<code dir="auto">OPTIONS</code>) uses the policy of the route named by <code dir="auto">Access-Control-Request-Method</code> on the same path, so list the same <code dir="auto">origins</code> for every method of a path that browsers call. With API versioning, it is the variant of the preflight’s own version (query or path strategy) or else of the default version; a browser sends no custom header on a preflight, so with the header strategy keep the same <code dir="auto">origins</code> on every version of a path.</li>
 <li>A route inherited from a base controller runs on the base class’s bean, so put <code dir="auto">#[CrossOrigin]</code> on the base class or on the method. An attribute on the subclass has no effect on inherited routes.</li>
 <li><code dir="auto">origins: ['*']</code> together with <code dir="auto">allowCredentials: true</code> is refused for that route: CORS stays off there and an error is logged.</li>
 </ul>

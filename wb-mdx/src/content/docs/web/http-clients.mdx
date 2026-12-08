@@ -55,7 +55,7 @@ Parameters are bound with these attributes (the first and last are the ones cont
 
 | Attribute | Sends the value as |
 | --- | --- |
-| `#[PathVariable]` | A path segment, percent-encoded (`/` too). |
+| `#[PathVariable]` | A path segment, percent-encoded (`/` too). A value of exactly `.` or `..` is refused (`WINTER-REST-0010`), because it would move the request to another path. |
 | `#[RequestParam]` | A query parameter; `null` is left out, and an `array` is sent as `name[0]=a&name[1]=b`. With `source: 'post'`, a form field: the body is then `application/x-www-form-urlencoded`. |
 | `#[RequestHeader]` | A header. An `array` parameter adds several headers. CR or LF in a value is refused. |
 | `#[CookieValue]` | A cookie. |
