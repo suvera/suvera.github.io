@@ -128,6 +128,11 @@
 <td><code dir="auto">winter-boot-hookall</code></td>
 <td>PDO-pgsql queries yield to other coroutines instead of blocking the worker (<code dir="auto">SWOOLE_HOOK_PDO_PGSQL</code>).</td>
 </tr>
+<tr>
+<td><code dir="auto">--enable-swoole-sqlite</code></td>
+<td>both</td>
+<td>PDO-sqlite queries yield to other coroutines instead of blocking the worker (<code dir="auto">SWOOLE_HOOK_PDO_SQLITE</code>).</td>
+</tr>
 </tbody>
 </table>
 <p><code dir="auto">pdo_mysql</code> needs no extra option: it already yields under <code dir="auto">SWOOLE_HOOK_ALL</code> in both MySQL images. With the default <code dir="auto">hook_flags</code> (no hooks) the plain images are the right choice.</p>

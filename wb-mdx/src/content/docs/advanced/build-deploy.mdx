@@ -102,6 +102,7 @@ If the application sets `server.swoole.hook_flags: SWOOLE_HOOK_ALL`, build on th
 |---|---|---|
 | `--enable-swoole-curl` | both | cURL (including `curl_multi`, which Guzzle uses) runs on the native libcurl hook. Without it Swoole emulates cURL, and `curl_multi` crashes the worker. |
 | `--enable-swoole-pgsql` | `winter-boot-hookall` | PDO-pgsql queries yield to other coroutines instead of blocking the worker (`SWOOLE_HOOK_PDO_PGSQL`). |
+| `--enable-swoole-sqlite` | both | PDO-sqlite queries yield to other coroutines instead of blocking the worker (`SWOOLE_HOOK_PDO_SQLITE`). |
 
 `pdo_mysql` needs no extra option: it already yields under `SWOOLE_HOOK_ALL` in both MySQL images. With the default `hook_flags` (no hooks) the plain images are the right choice.
 
