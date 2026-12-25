@@ -1,6 +1,7 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
+import { ASK_CONSENT } from './src/consent.mjs';
 
 // https://astro.build/config
 export default defineConfig({
@@ -49,13 +50,47 @@ export default defineConfig({
             },
             customCss: ['/src/styles/custom.css'],
             head: [
+                // Google tag (GTM container). With ASK_CONSENT (src/consent.mjs)
+                // off it loads for everyone. With it on, nothing is requested from
+                // Google until the visitor accepts in src/components/CookieBanner.astro.
+                // Bump VERSION when the banner text or cookies change, to ask again.
                 {
                     tag: 'script',
-                    attrs: {
-                        defer: true,
-                        src: 'https://snowprint.suvera.xyz/snow.js',
-                        'data-domain': 'suvera.github.io',
-                    },
+                    content: `
+window.dataLayer = window.dataLayer || [];
+function gtag(){dataLayer.push(arguments);}
+window.siteConsent = (function () {
+  var KEY = 'cookie-consent', VERSION = 1, MAX_AGE = 180 * 864e5;
+  var loaded = false;
+  function read() {
+    try {
+      var c = JSON.parse(localStorage.getItem(KEY));
+      if (c && c.version === VERSION && Date.now() - Date.parse(c.date) < MAX_AGE) return c.choice;
+    } catch (e) {}
+    return null;
+  }
+  function save(choice) {
+    try {
+      localStorage.setItem(KEY, JSON.stringify({ choice: choice, date: new Date().toISOString(), version: VERSION }));
+    } catch (e) {}
+  }
+  function load() {
+    if (loaded) return;
+    loaded = true;
+    gtag('consent', 'default', {
+      ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied',
+      analytics_storage: 'granted'
+    });
+    gtag('js', new Date());
+    var s = document.createElement('script');
+    s.async = true;
+    s.src = 'https://www.googletagmanager.com/gtm.js?id=GTM-MNSJQ3FT';
+    document.head.appendChild(s);
+  }
+  if (${!ASK_CONSENT} || read() === 'granted') load();
+  return { read: read, save: save, load: load, isLoaded: function () { return loaded; } };
+})();
+`.trim(),
                 },
             ],
             social: [

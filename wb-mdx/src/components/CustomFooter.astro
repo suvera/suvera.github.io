@@ -1,5 +1,7 @@
 ---
 import type { Props } from '@astrojs/starlight/props';
+import CookieBanner from './CookieBanner.astro';
+import { ASK_CONSENT } from '../consent.mjs';
 ---
 
 <footer class="custom-footer">
@@ -9,7 +11,13 @@ import type { Props } from '@astrojs/starlight/props';
   <div class="trademark">
     Spring and Spring Boot are trademarks of their respective owners. Winter Boot is an independent open-source project and is not affiliated with, endorsed by, or sponsored by them.
   </div>
+  {ASK_CONSENT && (
+    <div class="legal">
+      <button type="button" data-cookie-settings>Cookie settings</button>
+    </div>
+  )}
 </footer>
+{ASK_CONSENT && <CookieBanner />}
 
 <style>
   .custom-footer {
@@ -31,5 +39,20 @@ import type { Props } from '@astrojs/starlight/props';
   .trademark {
     font-size: var(--sl-text-xs);
     max-width: 40rem;
+  }
+  .legal {
+    display: flex;
+    gap: 1rem;
+  }
+  .legal a,
+  .legal button {
+    background: none;
+    border: 0;
+    padding: 0;
+    color: var(--sl-color-gray-3);
+    font: inherit;
+    font-size: var(--sl-text-xs);
+    text-decoration: underline;
+    cursor: pointer;
   }
 </style>

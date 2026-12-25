@@ -1,0 +1,125 @@
+---
+// Asks for analytics consent. The stored choice and the Google tag loader
+// (window.siteConsent) live in the `head` list in astro.config.mjs.
+---
+
+<div class="cookie-banner" role="region" aria-label="Cookie consent" data-cookie-banner data-pagefind-ignore hidden>
+  <div class="text">
+    <p>
+      With your permission, we use Google Analytics cookies to improve these docs. This shares data,
+      including your IP address and how you interact with pages, with Google. The docs work the same
+      if you decline, and you can change your mind under "Cookie settings" in the footer.
+    </p>
+    <div class="links">
+      <a href="https://policies.google.com/technologies/partner-sites">How Google uses data</a>
+    </div>
+  </div>
+  <div class="actions">
+    <button type="button" data-cookie-choice="denied">Decline</button>
+    <button type="button" data-cookie-choice="granted">Accept</button>
+  </div>
+</div>
+
+<script is:inline>
+  (function () {
+    var consent = window.siteConsent;
+    var banner = document.querySelector('[data-cookie-banner]');
+    // Out of the main frame, whose stacking context sits below the sidebar.
+    document.body.appendChild(banner);
+    if (!consent.read()) banner.hidden = false;
+
+    function clearAnalyticsCookies() {
+      document.cookie.split(';').forEach(function (pair) {
+        var name = pair.split('=')[0].trim();
+        if (!/^_ga(_|$)/.test(name)) return;
+        var expired = name + '=; Max-Age=0; path=/';
+        document.cookie = expired;
+        document.cookie = expired + '; domain=' + location.hostname;
+      });
+    }
+
+    banner.querySelectorAll('[data-cookie-choice]').forEach(function (button) {
+      button.addEventListener('click', function () {
+        var choice = button.dataset.cookieChoice;
+        consent.save(choice);
+        banner.hidden = true;
+        if (choice === 'granted') {
+          consent.load();
+          return;
+        }
+        // A loaded tag cannot be unloaded: stop it, then reload without it.
+        if (consent.isLoaded()) {
+          window['ga-disable-G-07H5H675FZ'] = true;
+          window.gtag('consent', 'update', { analytics_storage: 'denied' });
+        }
+        clearAnalyticsCookies();
+        if (consent.isLoaded()) location.reload();
+      });
+    });
+
+    document.querySelectorAll('[data-cookie-settings]').forEach(function (button) {
+      button.addEventListener('click', function () {
+        banner.hidden = false;
+        banner.querySelector('button').focus();
+      });
+    });
+  })();
+</script>
+
+<style>
+  .cookie-banner {
+    position: fixed;
+    inset-inline: 1rem;
+    bottom: 1rem;
+    z-index: 100;
+    max-width: 44rem;
+    margin-inline: auto;
+    padding: 1rem 1.25rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1.5rem;
+    background: color-mix(in srgb, var(--sl-color-accent-low) 50%, var(--sl-color-bg));
+    border: 1px solid var(--sl-color-accent);
+    border-radius: 0.5rem;
+    box-shadow: var(--sl-shadow-lg);
+    color: var(--sl-color-white);
+    font-size: var(--sl-text-sm);
+  }
+  .cookie-banner[hidden] {
+    display: none;
+  }
+  .text {
+    flex: 1 1 18rem;
+    line-height: 1.5;
+  }
+  .text p {
+    margin: 0;
+  }
+  .links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 1rem;
+    margin-top: 0.25rem;
+  }
+  .cookie-banner a {
+    color: var(--sl-color-text-accent);
+  }
+  .actions {
+    display: flex;
+    gap: 0.75rem;
+  }
+  .actions button {
+    padding: 0.4rem 1rem;
+    border: 1px solid var(--sl-color-gray-3);
+    border-radius: 0.375rem;
+    background: transparent;
+    color: var(--sl-color-white);
+    font: inherit;
+    cursor: pointer;
+  }
+  .actions button:hover {
+    border-color: var(--sl-color-white);
+  }
+</style>
