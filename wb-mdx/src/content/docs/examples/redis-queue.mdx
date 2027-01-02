@@ -283,7 +283,7 @@ Switch between the two config files. `application.yml` enables the module, and `
                 workerNum: 1
                 blockMs: 2000            # XREADGROUP BLOCK per iteration
                 batchSize: 10            # max entries per read
-                claimIdleMs: 3000        # reclaim PEL entries idle this long
+                claimIdleMs: 3000        # demo value, too short for real work (default 30000)
                 reclaimIntervalMs: 2000  # how often to scan for stale entries
                 maxDeliveries: 5         # then moved to deadLetterStream
                 retries: 2               # in-worker retries on transient errors
@@ -309,7 +309,9 @@ Switch between the two config files. `application.yml` enables the module, and `
                 transientExceptions: [ RuntimeException ]
     ```
 
-    See the [Redis module](/winter-boot/modules/data-redis) for the connection properties.
+    Values under `__default__` apply to every consumer that does not set its own.
+
+    Before you use this in production, read [Two settings to check before production](#two-settings-to-check-before-production). See the [Redis module](/winter-boot/modules/data-redis) for the connection properties.
   </TabItem>
 </Tabs>
 
@@ -322,6 +324,48 @@ Each consumer spawns `workerNum` worker processes at boot. Every worker loops ov
 - **Retries.** Exceptions listed in `transientExceptions` are retried `retries` times in-worker first; when attempts run out the entry is left pending for redelivery. Any other exception is permanent.
 - **Dead letter.** Entries redelivered past `maxDeliveries`, or failing permanently, are `XADD`ed to `deadLetterStream` (with `failedStream`, `failedId`, `failedReason`, `failedAt` fields) and acked. Without a dead-letter stream they are dropped with an error log so one poison message never blocks the stream.
 - **Producing.** `RedisQueueServiceImpl::send($consumerOrStream, $message, $fields)` appends to the consumer's stream (or a raw stream name) and returns the entry id. Non-string payloads are JSON-encoded into the `payload` field.
+
+## Two settings to check before production
+
+Set both per consumer, or once under `__default__`.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `claimIdleMs` | `30000` | How long a message may stay unacknowledged before another worker can take it over. |
+| `trimMaxLen` | `0` (never trim) | About how many messages to keep in the stream. |
+
+### `claimIdleMs`: longer than a whole batch
+
+A worker reads up to `batchSize` messages at once (default 10) and handles them one by one. The idle time of all of them starts at that read, not when each message's turn comes. If the batch takes longer than `claimIdleMs`, another worker can take over the messages still waiting, and they are processed twice.
+
+For example, 10 messages of 5 seconds each take 50 seconds, which is longer than the default 30 seconds. For slow work, lower `batchSize` or raise `claimIdleMs`:
+
+```yaml
+            -   name: slow-reports-consumer
+                batchSize: 2
+                claimIdleMs: 60000
+```
+
+A higher value also means a longer wait before messages from a crashed worker are tried again. The `3000` in this example is a demo value, so that you see the redelivery quickly.
+
+Whatever you choose, a message can arrive more than once (at-least-once delivery). Write `consume()` so that a repeat does no harm.
+
+### `trimMaxLen`: keep Redis memory in check
+
+Acknowledging a message does not delete it from the Redis stream. With the default, processed messages stay there forever and Redis memory keeps growing.
+
+With `trimMaxLen` set, each `send()` to that consumer trims its stream to about that many messages. Redis may keep somewhat more.
+
+```yaml
+            -   name: order-events-consumer
+                trimMaxLen: 100000
+```
+
+:::caution[Trimming can delete unprocessed messages]
+Redis removes the **oldest** messages, whether or not they were processed. Set `trimMaxLen` well above the largest backlog you expect, including the time your workers may be down.
+:::
+
+The dead-letter stream is not trimmed by this setting.
 
 ## Run the app
 

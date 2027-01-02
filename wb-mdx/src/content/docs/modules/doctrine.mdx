@@ -182,7 +182,7 @@ short-lived CLI scripts behave exactly as before.
   ```
 </Aside>
 
-Four rules to stay out of trouble:
+Five things to know to stay out of trouble:
 
 1. **Always use the injected `EntityManager` itself.** Do NOT save things it
    gives you (`getRepository()` results, query builders) into a property and
@@ -220,10 +220,11 @@ Four rules to stay out of trouble:
    Only loops that never end need it.
 
 4. **One database connection per concurrent request, with a safety cap.**
-   Every request that touches the database opens its own real database
-   connection, so two requests can never share (and corrupt) one. Requests
-   that never touch the database open none, and every connection is closed
-   when its request finishes. The log line
+   Every request that touches the database has a real database connection
+   to itself, so two requests can never share (and corrupt) one. Requests
+   that never touch the database use none. When a request finishes, its
+   connection is closed or, on PostgreSQL, cleaned and kept for a later
+   request (see point 5). The log line
    `Doctrine open DB connections: {...}` shows you the live count per pool —
    watch it after deploys.
 
@@ -266,6 +267,59 @@ Four rules to stay out of trouble:
    request degrades instead of crashing — but pool exhaustion stays loud:
    it still throws `PoolExhaustedException` rather than silently sharing
    a connection.
+
+5. **On PostgreSQL, connections are reused between requests (winter-doctrine 2.4.1+).**
+   Logging in to PostgreSQL takes far longer than a simple query, so each
+   worker keeps up to **10** idle connections for later requests. This is on
+   by default, for the `pgsql` and `pdo_pgsql` drivers:
+
+   ```yaml
+   winter:
+       coroutine:
+           db:
+               maxIdleConnections: 10  # per worker; 0 = a new connection for every request
+   ```
+
+   Every request still gets its own `EntityManager` and DBAL connection. Only
+   the network connection underneath is reused, and only after an open
+   transaction is rolled back and `DISCARD ALL` has cleared the session.
+   Datasources and tenants never get each other's connections.
+
+   What this means for you:
+
+   - **Session settings do not last.** Run `SET ...` in every request that
+     needs it, as before.
+   - **Using PgBouncer in transaction mode?** Set `maxIdleConnections: 0`.
+   - **Leave room in PostgreSQL's `max_connections`.** All datasources of a
+     worker share the limit of 10. Each `MultiTenantManager` has its own
+     limit of 10, shared by its tenants. With 4 workers and no
+     multi-tenancy, that is up to 40 idle connections, plus the ones in use.
+   - **MySQL, SQLite and other databases** still get a new connection for
+     every request.
+
+   A connection is closed instead of kept when it cannot be cleaned, when
+   your code still holds one of its statements or results, or when your code
+   called `getNativeConnection()`. Idle connections are closed after about a
+   minute, and no connection is reused once it is 30 minutes old.
+
+   For the best throughput, let queries yield to other requests. Choose the
+   `pdo_pgsql` driver and turn on the
+   [Swoole hooks](/winter-boot/reference/application-yml), on a
+   [`-hookall` image](/winter-boot/advanced/build-deploy):
+
+   ```yaml
+   server:
+       swoole:
+           hook_flags: SWOOLE_HOOK_ALL
+   datasource:
+       -   name: defaultdb
+           # ...
+           doctrine:
+               driver: pdo_pgsql
+   ```
+
+   The `pgsql` driver, which a `pgsql:` url selects, blocks the whole worker
+   during each query.
 
 ## How to use Transactions
 

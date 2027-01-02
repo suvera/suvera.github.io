@@ -82,7 +82,7 @@
     </url>
     <url>
         <loc>https://suvera.github.io/winter-boot/data/database/</loc>
-        <lastmod>2026-10-09T07:52:43+00:00</lastmod>
+        <lastmod>2027-01-02T10:07:59+00:00</lastmod>
     </url>
     <url>
         <loc>https://suvera.github.io/winter-boot/data/events-and-outbox/</loc>
@@ -134,7 +134,7 @@
     </url>
     <url>
         <loc>https://suvera.github.io/winter-boot/examples/redis-queue/</loc>
-        <lastmod>2027-01-02T07:22:55+00:00</lastmod>
+        <lastmod>2027-01-02T09:59:43+00:00</lastmod>
     </url>
     <url>
         <loc>https://suvera.github.io/winter-boot/examples/s3-app/</loc>
@@ -194,11 +194,11 @@
     </url>
     <url>
         <loc>https://suvera.github.io/winter-boot/modules/data-redis/</loc>
-        <lastmod>2027-01-02T07:40:03+00:00</lastmod>
+        <lastmod>2027-01-02T09:59:43+00:00</lastmod>
     </url>
     <url>
         <loc>https://suvera.github.io/winter-boot/modules/doctrine/</loc>
-        <lastmod>2026-10-10T05:38:09+00:00</lastmod>
+        <lastmod>2027-01-02T10:07:59+00:00</lastmod>
     </url>
     <url>
         <loc>https://suvera.github.io/winter-boot/modules/dtce/</loc>
@@ -286,7 +286,7 @@
     </url>
     <url>
         <loc>https://suvera.github.io/winter-boot/reference/application-yml/</loc>
-        <lastmod>2027-01-02T07:56:42+00:00</lastmod>
+        <lastmod>2027-01-02T10:07:59+00:00</lastmod>
     </url>
     <url>
         <loc>https://suvera.github.io/winter-boot/reference/attributes/</loc>
