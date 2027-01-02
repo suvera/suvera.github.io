@@ -2,80 +2,203 @@
 title: "Winter Eureka: Service Discovery Module"
 sidebar:
   label: "Eureka"
-description: "Set up service discovery in Winter Boot with Consul.io or Netflix Eureka. Configure discovery clients, install the module, and autowire clients in your PHP application."
+description: "Let your PHP services find each other with Consul or Netflix Eureka: set up the Winter Boot module, register a service and look up the others."
 ---
 
-import { Steps } from '@astrojs/starlight/components';
+import { Aside, Steps, TabItem, Tabs } from '@astrojs/starlight/components';
 
-Winter Eureka connects Winter Boot applications to a service registry. It supports both [Consul.io](https://www.consul.io/use-cases/service-discovery-and-health-checking) and [Netflix Eureka](https://github.com/Netflix/eureka), and requires the `swoole` PHP extension.
+Your orders service needs to call the payments service. Where is it running today? With **service discovery**, nobody keeps a list of addresses by hand: every service registers itself in a shared phone book, and the others look it up there.
+
+Winter Eureka connects your app to two such phone books: [Consul](https://www.consul.io/use-cases/service-discovery-and-health-checking) and [Netflix Eureka](https://github.com/Netflix/eureka), including Spring Cloud Eureka.
+
+<Aside type="note">
+  This module is part of `suvera/winter-modules` since 2.4.4. It used to be a package of its own, `suvera/winter-eureka`, which is now archived. See [Moving from the old package](#moving-from-the-old-package).
+</Aside>
 
 ## Setup
 
 <Steps>
 
-1. **Install the prerequisites**
+1. **Install the library**
 
-   Winter Eureka requires the `swoole` PHP extension plus the `suvera/winter-eureka` package. Follow the [Installation](/winter-boot/installation) guide (Docker is recommended) to set them up.
+   Install `suvera/winter-modules` 2.4.4 or later, as described in [Installation](/winter-boot/installation/). The [source code](https://github.com/suvera/winter-modules/tree/master/winter-eureka) is on GitHub.
 
+2. **Switch the module on**
 
-1. **Enable the module**
-
-   Append the following block to your `application.yml`:
-
-   ```yaml title="application.yml"
+   ```yaml title="config/application.yml"
    modules:
-       - module: dev\winterframework\eureka\EurekaModule
-         enabled: true
-         configFile: eureka-config.yml
+       -   module: dev\winterframework\eureka\EurekaModule
+           enabled: true
+           configFile: eureka-config.yml
    ```
 
-   The `configFile` value is a file path, either relative to the config directory or an absolute path.
+3. **Say where the servers are**
 
+   Keep only the list you use. `configFile` is relative to your config directory, or an absolute path.
+
+   ```yaml title="config/eureka-config.yml"
+   # Consul
+   consul:
+       -   name: consulBean01
+           serviceUrl: http://127.0.0.1:8500
+
+   # Netflix Eureka
+   eureka:
+       -   name: netflixBean01
+           serviceUrl: http://127.0.0.1:8761
+           apiPath: /eureka   # Spring Cloud Eureka. Leave it out for the Netflix server.
+   ```
 
 </Steps>
 
-## eureka-config.yml
+## Register and look up a service
 
-Create `eureka-config.yml` in your config directory. The file supports configuring connections for both Consul.io and Netflix Eureka.
+Every entry in the config file becomes a bean with its `name`.
 
-```yaml title="config/eureka-config.yml"
-# Consul.io
-consul:
-    -   name: consulBean01
-        serviceUrl: http://127.0.0.1:8500
-        authType: Basic
-        credentials:
-        credentialFile:
-        dataCenter:
-        waitTimeSecs:
-        consulToken:
-        consulTokenFile:
-        ignoreSsl:
-        caFile:
-        certFile:
-        keyFile:
+<Tabs>
+  <TabItem label="Consul">
 
+    ```php title="src/service/ConsulRegistry.php"
+    <?php
+    declare(strict_types=1);
 
-# Netflix Eureka
-eureka:
-    -   name: netflixBean01
-        serviceUrl: http://localhost:8761/eureka
-        authType: Basic
-        credentials:
-        credentialFile:
-        ignoreSsl:
-```
+    namespace acme\hello\service;
 
-## Autowiring
+    use dev\winterframework\eureka\consul\CatalogDeregistration;
+    use dev\winterframework\eureka\consul\CatalogRegistration;
+    use dev\winterframework\eureka\consul\DiscoveryClient;
+    use dev\winterframework\stereotype\Autowired;
+    use dev\winterframework\stereotype\Service;
 
-Each entry in `eureka-config.yml` becomes a bean named after its `name`. Autowire it by that name:
+    #[Service]
+    class ConsulRegistry {
+        #[Autowired('consulBean01')]
+        private DiscoveryClient $consul;
+
+        public function register(): void {
+            $this->consul->register(new CatalogRegistration(
+                node: 'node1',
+                address: '10.0.0.1',
+                serviceName: 'orders',
+                serviceId: 'orders-1',
+                servicePort: 8080,
+                tags: ['v1'],
+            ));
+        }
+
+        /** @return list<string> such as 10.0.0.1:8080 */
+        public function find(string $service): array {
+            $found = $this->consul->getNodesForService($service);
+
+            return array_map(static fn(array $row): string => ($row['ServiceAddress'] ?: $row['Address']) . ':' . $row['ServicePort'], $found->data);
+        }
+
+        public function deregister(): void {
+            $this->consul->deregister(new CatalogDeregistration('node1', 'orders-1'));
+        }
+    }
+    ```
+
+    `data` holds Consul's own JSON, with the keys of its [catalog API](https://developer.hashicorp.com/consul/api-docs/catalog).
+
+  </TabItem>
+  <TabItem label="Netflix Eureka">
+
+    ```php title="src/service/EurekaRegistry.php"
+    <?php
+    declare(strict_types=1);
+
+    namespace acme\hello\service;
+
+    use dev\winterframework\eureka\netflix\EurekaClient;
+    use dev\winterframework\eureka\netflix\ServiceInstance;
+    use dev\winterframework\stereotype\Autowired;
+    use dev\winterframework\stereotype\Service;
+
+    #[Service]
+    class EurekaRegistry {
+        #[Autowired('netflixBean01')]
+        private EurekaClient $eureka;
+
+        public function register(): void {
+            $service = new ServiceInstance(['instanceId' => 'host1:orders:8080', 'app' => 'ORDERS']);
+            $service->setHostName('host1');
+            $service->setIpAddr('10.0.0.1');
+            $service->setPort(8080);
+            $this->eureka->register($service);
+        }
+
+        /** @return list<string> such as 10.0.0.1:8080 */
+        public function find(string $app): array {
+            return array_map(static fn(ServiceInstance $one): string => $one->getIpAddr() . ':' . $one->getPort()['$'], $this->eureka->findService($app));
+        }
+
+        public function deregister(): void {
+            $this->eureka->deregister2('ORDERS', 'host1:orders:8080');
+        }
+    }
+    ```
+
+    `getPort()` returns the port the way Eureka stores it, as `['$' => 8080, '@enabled' => true]`.
+
+    After `register()`, the worker tells Eureka every 30 seconds that the service is still alive, until you call `deregister()`. This belongs to the worker that registered, so register when a worker starts. A restarted worker then does it again.
+
+  </TabItem>
+</Tabs>
+
+<Aside type="caution">
+  A failed call throws an `EurekaException` with a `WINTER-EUREKA-*` code. The Eureka lookups `findService()`, `findServiceInstance()` and `isRegistered()` are different: they log the failure and answer as if nothing was found.
+</Aside>
+
+### Wait for a change
+
+Consul can hold a request until the service changes, or until `waitTimeSecs` passes. Pass on the `index` of the previous answer:
 
 ```php
-#[Autowired('consulBean01')]
-protected DiscoveryClient $discoveryClient;
+use dev\winterframework\eureka\consul\QueryOptions;
 
-#[Autowired('netflixBean01')]
-protected EurekaClient $eurekaClient;
+$now = $consul->getNodesForService('orders');
+$next = $consul->getNodesForService('orders', [], new QueryOptions(index: $now->index));
 ```
 
-For details on the module system, refer to [The Module System](/winter-boot/core/module-system).
+## All settings
+
+For both lists:
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `name` | `eureka-consul-1`, `eureka-netflix-1`, … | Bean name. It must be unique. |
+| `serviceUrl` | required | Scheme, host and port of the server. A path is ignored. |
+| `timeout` | `30` | Seconds a request may take. |
+| `authType` | `Basic` | Scheme of the `Authorization` header, such as `Basic` or `Bearer`. |
+| `credentials` | none | `user:password` for Basic, otherwise the token. |
+| `credentialFile` | none | A file with the credentials, read at startup. |
+| `caFile` | the system's | PEM file of a private certificate authority. |
+| `certFile`, `keyFile` | none | PEM files of a client certificate. |
+| `ignoreSsl` | `false` | `true` stops checking the server's certificate. Do not use it in production. |
+
+Only for `eureka`:
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `apiPath` | `/eureka/v2` | Path of the API: `/eureka/v2` on the Netflix server, `/eureka` on Spring Cloud Eureka. |
+
+Only for `consul`:
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `consulToken`, `consulTokenFile` | none | The access token, or a file that holds it. |
+| `dataCenter` | the agent's | Datacenter of every call. |
+| `waitTimeSecs` | `60` | Longest wait for a change. |
+
+## Moving from the old package
+
+Replace `suvera/winter-eureka` with `suvera/winter-modules` in your `composer.json`. Namespaces, bean names and the `EurekaClient` interface stay the same. Check these points:
+
+- **Eureka address:** a path in `serviceUrl` is now ignored. Move it to `apiPath`.
+- **Consul classes:** `DiscoveryClient` keeps its methods, but takes `CatalogRegistration`, `CatalogDeregistration`, `QueryOptions` and `WriteOptions` from `dev\winterframework\eureka\consul`. Queries return a `CatalogResponse`.
+- **Certificates:** they are now checked by default. For a private certificate authority, set `caFile`.
+- **Heartbeats:** they are now really sent. Before, Eureka dropped the service after 90 seconds.
+- **Errors:** a failed `deregister()` now throws an `EurekaException`.
+
+For how modules work in general, see [The Module System](/winter-boot/core/module-system/).

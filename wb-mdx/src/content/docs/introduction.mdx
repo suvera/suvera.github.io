@@ -17,8 +17,7 @@ Winter is deliberately modular. You install the framework, then add only the lib
 | --- | --- | --- |
 | `suvera/winter-boot` | The framework core: DI, AOP, REST, PDBC, transactions, migrations, async, scheduling, actuator, telemetry | Always |
 | `suvera/winter-doctrine` | Doctrine ORM and DBAL plus multi-tenant datasources | You need ORM entities or Doctrine DBAL |
-| `suvera/winter-modules` | Integration modules for Kafka, SQS, S3, OpenSearch, Redis, Memcache, and DTCE | You integrate with those systems |
-| `suvera/winter-eureka` | Service discovery via Consul or Netflix Eureka | You run multiple service instances behind discovery |
+| `suvera/winter-modules` | Integration modules for Kafka, SQS, S3, OpenSearch, Redis, Memcache, DTCE, service discovery (Consul, Netflix Eureka), Security, SAML and SCIM | You integrate with those systems |
 | `suvera/winter-memdb` | Embedded in-memory servers (Redis, Ignite, Memcached, Hazelcast) launched by the app (*experimental*) | You want the app to manage the cache/database server |
 
 <LinkCard title="Browse all libraries" href="/winter-boot/modules/overview" description="Full catalog of official libraries, with guidance on choosing one and links to each library&#x27;s page." />
