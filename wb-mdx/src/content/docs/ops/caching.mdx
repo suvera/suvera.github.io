@@ -11,7 +11,7 @@ import { Aside, Card, CardGrid, Steps } from '@astrojs/starlight/components';
 Winter Boot lets you cache the results of any bean method without writing cache-management code. Caching is built on [AOP](/winter-boot/core/aop): a caching attribute on a public method wraps it so lookups, storage, and eviction happen automatically. You choose the backend — in-memory, the node-local KV store, or Redis — by defining a `CacheManager` bean; the attributes stay the same whichever backend you use.
 
 <Aside type="tip">
-  For the cache backends themselves, see the [Redis module](/winter-boot/modules/data-redis) (PhpRedis singles/clusters/arrays/sentinels), the [Memcache module](/winter-boot/modules/data-memcache), or the [Memdb module](/winter-boot/modules/memdb) if you want the framework to launch an embedded cache server.
+  For the cache backends themselves, see the [Redis module](/winter-boot/modules/data-redis) (PhpRedis singles/clusters/arrays/sentinels) or the [Memcache module](/winter-boot/modules/data-memcache).
 </Aside>
 
 ## Enabling Caching

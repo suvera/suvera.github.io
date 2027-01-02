@@ -19,6 +19,8 @@ export const FEATURES = [
     { id: 'sqs', library: true, label: 'Amazon SQS', hint: 'Sends messages to a queue and reads them in a worker.' },
     { id: 's3', library: true, label: 'Amazon S3 storage', hint: 'Saves and lists files. Uses MinIO on your machine.' },
     { id: 'opensearch', library: true, label: 'OpenSearch', hint: 'Adds articles and finds them by their text.' },
+    { id: 'eureka', library: true, label: 'Service discovery', hint: 'Registers your service in Consul and finds others by name.' },
+    { id: 'scim', library: true, needsDatabase: true, label: 'SCIM user sync', hint: 'Lets Okta, Entra ID and others manage your users. Needs a database.' },
     { id: 'dtce', library: true, label: 'Background tasks (DTCE)', hint: 'Hands slow work to separate worker processes.' },
 ];
 
@@ -52,6 +54,199 @@ export function validate(o) {
 
 const lines = (...a) => a.flat(Infinity).filter((l) => l !== null && l !== false).join('\n') + '\n';
 
+// The same classes as on the docs page modules/scim.mdx.
+const SCIM_USERS = String.raw`<?php
+declare(strict_types=1);
+
+namespace NAMESPACE\scim;
+
+use dev\winterframework\pdbc\PdbcTemplate;
+use dev\winterframework\scim\filter\FilterMatcher;
+use dev\winterframework\scim\protocol\ListQuery;
+use dev\winterframework\scim\protocol\ScimErrorType;
+use dev\winterframework\scim\protocol\ScimException;
+use dev\winterframework\scim\schema\ResourceType;
+use dev\winterframework\scim\server\ScimPage;
+use dev\winterframework\scim\server\ScimResourceService;
+use dev\winterframework\stereotype\Autowired;
+use dev\winterframework\stereotype\Service;
+
+#[Service]
+class ScimUserService implements ScimResourceService {
+    #[Autowired]
+    private PdbcTemplate $pdbc;
+
+    public function resourceType(): ResourceType {
+        return ResourceType::user();
+    }
+
+    public function list(ListQuery $query): ScimPage {
+        $rows = $this->pdbc->queryForList('SELECT data FROM scim_users ORDER BY id');
+        $users = array_map(static fn(array $row): array => json_decode($row['data'], true), $rows);
+        if ($query->filter !== null) {
+            $matcher = new FilterMatcher($this->resourceType());
+            $users = array_values(array_filter($users, static fn(array $user): bool => $matcher->matches($query->filter, $user)));
+        }
+
+        return new ScimPage(array_slice($users, $query->offset(), $query->count), count($users));
+    }
+
+    public function get(string $id): ?array {
+        $rows = $this->pdbc->queryForList('SELECT data FROM scim_users WHERE id = :id', ['id' => $id]);
+
+        return $rows === [] ? null : json_decode($rows[0]['data'], true);
+    }
+
+    public function create(array $resource): array {
+        $user = ['id' => bin2hex(random_bytes(16))] + $this->clean($resource);
+        $user['meta'] = ['created' => $this->now(), 'lastModified' => $this->now()];
+        $this->refuseTakenName($user);
+        $this->pdbc->update('INSERT INTO scim_users (id, user_name, data) VALUES (:id, :name, :data)', $this->row($user));
+
+        return $user;
+    }
+
+    public function replace(string $id, array $resource): array {
+        $created = $this->get($id)['meta']['created'] ?? $this->now();
+        $user = ['id' => $id] + $this->clean($resource);
+        $user['meta'] = ['created' => $created, 'lastModified' => $this->now()];
+        $this->refuseTakenName($user);
+        $this->pdbc->update('UPDATE scim_users SET user_name = :name, data = :data WHERE id = :id', $this->row($user));
+
+        return $user;
+    }
+
+    public function delete(string $id): void {
+        $this->pdbc->update('DELETE FROM scim_users WHERE id = :id', ['id' => $id]);
+    }
+
+    private function refuseTakenName(array $user): void {
+        $rows = $this->pdbc->queryForList('SELECT id FROM scim_users WHERE user_name = :name AND id <> :id',
+            ['name' => strtolower($user['userName']), 'id' => $user['id']]);
+        if ($rows !== []) {
+            throw new ScimException(409, ScimErrorType::UNIQUENESS, 'userName is taken');
+        }
+    }
+
+    /** Never store the password a client may send. */
+    private function clean(array $resource): array {
+        unset($resource['password'], $resource['schemas'], $resource['id'], $resource['meta']);
+
+        return $resource;
+    }
+
+    private function row(array $user): array {
+        return ['id' => $user['id'], 'name' => strtolower($user['userName']), 'data' => json_encode($user, JSON_THROW_ON_ERROR)];
+    }
+
+    private function now(): string {
+        return gmdate('Y-m-d\TH:i:s\Z');
+    }
+}
+`;
+const SCIM_CONTROLLER = String.raw`<?php
+declare(strict_types=1);
+
+namespace NAMESPACE\scim;
+
+use dev\winterframework\core\web\ControllerInterceptor;
+use dev\winterframework\scim\protocol\ScimException;
+use dev\winterframework\scim\server\ScimEndpoint;
+use dev\winterframework\stereotype\Autowired;
+use dev\winterframework\stereotype\RestController;
+use dev\winterframework\stereotype\Value;
+use dev\winterframework\stereotype\web\DeleteMapping;
+use dev\winterframework\stereotype\web\GetMapping;
+use dev\winterframework\stereotype\web\PatchMapping;
+use dev\winterframework\stereotype\web\PathVariable;
+use dev\winterframework\stereotype\web\PostMapping;
+use dev\winterframework\stereotype\web\PutMapping;
+use dev\winterframework\stereotype\web\RequestMapping;
+use dev\winterframework\web\http\HttpRequest;
+use dev\winterframework\web\http\ResponseEntity;
+use ReflectionMethod;
+
+#[RestController]
+#[RequestMapping(path: '/scim/v2')]
+class ScimController implements ControllerInterceptor {
+    #[Autowired]
+    private ScimUserService $users;
+
+    #[Value('${'$'}{scim.baseUrl}')]
+    private string $baseUrl;
+
+    #[Value('${'$'}{scim.token}')]
+    private string $token;
+
+    public function preHandle(HttpRequest $request, ResponseEntity $response, ReflectionMethod $handler): bool {
+        $sent = $request->getFirstHeader('Authorization') ?? '';
+        if ($this->token !== '' && hash_equals('Bearer ' . $this->token, $sent)) {
+            return true;
+        }
+        $response->merge(ScimEndpoint::error(new ScimException(401, null, 'Unauthorized')));
+
+        return false;
+    }
+
+    public function postHandle(HttpRequest $request, ResponseEntity $response, ReflectionMethod $handler): void {
+    }
+
+    #[GetMapping(path: '/ServiceProviderConfig')]
+    public function config(): ResponseEntity {
+        return $this->scim()->serviceProviderConfig();
+    }
+
+    #[GetMapping(path: '/ResourceTypes')]
+    public function resourceTypes(): ResponseEntity {
+        return $this->scim()->resourceTypes();
+    }
+
+    #[GetMapping(path: '/Schemas')]
+    public function schemas(): ResponseEntity {
+        return $this->scim()->schemas();
+    }
+
+    #[GetMapping(path: '/Users')]
+    public function list(HttpRequest $request): ResponseEntity {
+        return $this->scim()->list('User', $request);
+    }
+
+    #[PostMapping(path: '/Users')]
+    public function create(HttpRequest $request): ResponseEntity {
+        return $this->scim()->create('User', $request);
+    }
+
+    #[PostMapping(path: '/Users/.search')]
+    public function search(HttpRequest $request): ResponseEntity {
+        return $this->scim()->search('User', $request);
+    }
+
+    #[GetMapping(path: '/Users/{id}')]
+    public function get(HttpRequest $request, #[PathVariable] string $id): ResponseEntity {
+        return $this->scim()->get('User', $id, $request);
+    }
+
+    #[PutMapping(path: '/Users/{id}')]
+    public function replace(HttpRequest $request, #[PathVariable] string $id): ResponseEntity {
+        return $this->scim()->replace('User', $id, $request);
+    }
+
+    #[PatchMapping(path: '/Users/{id}')]
+    public function patch(HttpRequest $request, #[PathVariable] string $id): ResponseEntity {
+        return $this->scim()->patch('User', $id, $request);
+    }
+
+    #[DeleteMapping(path: '/Users/{id}')]
+    public function delete(#[PathVariable] string $id): ResponseEntity {
+        return $this->scim()->delete('User', $id);
+    }
+
+    private function scim(): ScimEndpoint {
+        return new ScimEndpoint($this->baseUrl, [$this->users], maxResults: 200);
+    }
+}
+`;
+
 /** Returns { 'path/in/project': 'content' }. */
 export function generate(o) {
     const has = (f) => o.features.includes(f) && (o.database !== 'none' || !FEATURES.find((x) => x.id === f).needsDatabase);
@@ -60,7 +255,7 @@ export function generate(o) {
     const db = o.database !== 'none' ? o.database : null;
     const pg = db === 'pgsql';
     const modules = FEATURES.some((f) => f.library && f.id !== 'doctrine' && has(f.id));
-    const hooks = Boolean(db || has('redis') || has('sqs') || has('s3') || has('opensearch'));
+    const hooks = Boolean(db || has('redis') || has('sqs') || has('s3') || has('opensearch') || has('eureka'));
     const image = `suvera/winter-boot${db === 'mysql' ? '-mysql' : ''}${hooks ? '-hookall' : ''}:latest`;
     const files = {};
     const php = (uses, body, namespace = ns) => lines('<?php', 'declare(strict_types=1);', '', `namespace ${namespace};`, '',
@@ -71,8 +266,8 @@ export function generate(o) {
         type: 'project',
         require: {
             php: '>=8.5',
-            'suvera/winter-boot': '^2.4',
-            ...(modules ? { 'suvera/winter-modules': '^2.4' } : {}),
+            'suvera/winter-boot': '^2.4.6',
+            ...(modules ? { 'suvera/winter-modules': has('eureka') ? '^2.4.4' : '^2.4' } : {}),
             ...(has('doctrine') ? { 'suvera/winter-doctrine': '^2.4' } : {}),
         },
         autoload: { 'psr-4': { [`${ns}\\`]: 'src/' } },
@@ -121,8 +316,9 @@ export function generate(o) {
         has('actuator') && ['', 'management:', '    endpoints:', '        enabled: true', '    endpoint:',
             '        health:', '            enabled: true', '            path: "actuator/health"',
             '        prometheus:', '            enabled: true', '            path: "actuator/prometheus"'],
-        (modules || has('doctrine')) && ['', 'modules:', has('doctrine') && ['    -   module: dev\\winterframework\\doctrine\\DoctrineModule', '        enabled: true'], [['redis', 'data\\redis\\RedisModule'], ['kafka', 'kafka\\KafkaModule'], ['sqs', 'sqs\\SqsModule'],
-            ['s3', 's3\\S3Module'], ['opensearch', 'opensearch\\OpenSearchModule'], ['dtce', 'dtce\\DtceModule']].filter(([id]) => has(id))
+        has('scim') && ['', 'scim:', `    baseUrl: "$env.SCIM_BASE_URL || 'http://127.0.0.1:${o.port}/scim/v2'"`, '    token: "$env.SCIM_TOKEN"'],
+        FEATURES.some((f) => f.library && f.id !== 'scim' && has(f.id)) && ['', 'modules:', has('doctrine') && ['    -   module: dev\\winterframework\\doctrine\\DoctrineModule', '        enabled: true'], [['redis', 'data\\redis\\RedisModule'], ['kafka', 'kafka\\KafkaModule'], ['sqs', 'sqs\\SqsModule'],
+            ['s3', 's3\\S3Module'], ['opensearch', 'opensearch\\OpenSearchModule'], ['eureka', 'eureka\\EurekaModule'], ['dtce', 'dtce\\DtceModule']].filter(([id]) => has(id))
             .map(([id, cls]) => [`    -   module: dev\\winterframework\\${cls}`, '        enabled: true', `        configFile: ${id}-config.yml`])]);
 
     files['src/service/GreetingService.php'] = php(['dev\\winterframework\\stereotype\\Service'], [
@@ -260,6 +456,25 @@ export function generate(o) {
             "        return array_map(static fn(array $hit): string => $hit['_source']['text'], $result['hits']['hits']);", '    }', '}'], `${ns}\\controller`);
     }
 
+    if (has('eureka')) {
+        files['config/eureka-config.yml'] = lines('consul:', '    -   name: mainConsul', '        serviceUrl: "$env.CONSUL_URL || \'http://127.0.0.1:8500\'"');
+        files['src/controller/ServiceController.php'] = php([...web, get, 'dev\\winterframework\\eureka\\consul\\CatalogRegistration', 'dev\\winterframework\\eureka\\consul\\DiscoveryClient'], [
+            '#[RestController]', 'class ServiceController {', '    #[Autowired]', '    private DiscoveryClient $consul;', '',
+            "    #[PostMapping(path: '/api/services')]", '    public function register(): array {', '        // In a real service, do this when the app starts.',
+            '        $this->consul->register(new CatalogRegistration(', '            node: gethostname(),', '            address: gethostbyname(gethostname()),',
+            `            serviceName: '${o.name}',`, `            servicePort: ${o.port},`, '        ));', '', `        return ['registered' => '${o.name}'];`, '    }', '',
+            "    #[GetMapping(path: '/api/services')]", '    public function find(#[RequestParam] string $name): array {',
+            '        $found = $this->consul->getNodesForService($name);', '',
+            "        return array_map(static fn(array $row): string => $row['Address'] . ':' . $row['ServicePort'], $found->data);", '    }', '}'], `${ns}\\controller`);
+    }
+
+    if (has('scim')) {
+        files['migrations/defaultdb/002-create-scim-users.sql'] = lines('CREATE TABLE scim_users (', '    id        VARCHAR(32)  NOT NULL PRIMARY KEY,',
+            '    user_name VARCHAR(255) NOT NULL UNIQUE,', '    data      TEXT         NOT NULL', ');');
+        files['src/scim/ScimUserService.php'] = SCIM_USERS.replaceAll('NAMESPACE', () => ns);
+        files['src/scim/ScimController.php'] = SCIM_CONTROLLER.replaceAll('NAMESPACE', () => ns);
+    }
+
     if (has('dtce')) {
         files['config/dtce-config.yml'] = lines('# Disk storage and the shared queue work on one machine. For several machines use', '# the Redis, Kafka or database handlers.',
             'tasks:', '    -   name: wordCount', '        storage:', '            handler: dev\\winterframework\\dtce\\task\\storage\\TaskIOStorageDisk', '            path: /tmp',
@@ -316,22 +531,23 @@ export function generate(o) {
         'RUN composer install --no-dev --no-interaction --ignore-platform-reqs', 'COPY src/ src/',
         'RUN composer dump-autoload --no-dev --optimize --ignore-platform-reqs', '',
         `FROM ${image}`, 'WORKDIR /app', 'COPY --from=vendor /app/vendor/ vendor/', 'COPY Application.php ./', 'COPY src/ src/', 'COPY config/ config/',
-        has('dtce') && ['# Tells the queue server process where Composer put the libraries.', 'ENV WINTER_VENDOR_HOME=/app'],
         db && ['COPY bin/ bin/', 'COPY migrations/ migrations/'], '', `EXPOSE ${o.port}`, 'CMD ["php", "Application.php"]');
     files['.dockerignore'] = lines('vendor/', '.git/', '.env');
     files['.gitignore'] = lines('/vendor/', '.env');
 
     // Local development only: the database is not published to the host.
     const dbEnv = (pad) => db && [`${pad}DB_URL: "${pg ? 'pgsql:host=db;port=5432;dbname=app' : 'mysql:host=db;port=3306;dbname=app'}"`,
-        `${pad}DB_USERNAME: app`, `${pad}DB_PASSWORD: local-dev-only`];
+        `${pad}DB_USERNAME: app`, `${pad}DB_PASSWORD: local-dev-only`,
+        ...(has('scim') ? [`${pad}SCIM_TOKEN: local-dev-only`] : [])];
     const appEnv = [dbEnv('            ') || [],
         has('redis') ? '            REDIS_HOST: redis' : [],
         has('kafka') ? '            KAFKA_SERVERS: kafka:9092' : [],
         has('sqs') ? '            SQS_ENDPOINT: http://sqs:9324' : [],
         has('s3') ? ['            S3_ENDPOINT: http://s3:9000', '            S3_KEY: app', '            S3_SECRET: local-dev-only'] : [],
-        has('opensearch') ? '            OPENSEARCH_URL: http://opensearch:9200' : []].flat();
+        has('opensearch') ? '            OPENSEARCH_URL: http://opensearch:9200' : [],
+        has('eureka') ? '            CONSUL_URL: http://consul:8500' : []].flat();
     const needs = [db && ['migrate', 'completed_successfully'], has('redis') && ['redis', 'healthy'], has('kafka') && ['kafka-topics', 'completed_successfully'],
-        has('sqs') && ['sqs', 'healthy'], has('s3') && ['s3', 'healthy'], has('opensearch') && ['opensearch', 'healthy']].filter(Boolean);
+        has('sqs') && ['sqs', 'healthy'], has('s3') && ['s3', 'healthy'], has('opensearch') && ['opensearch', 'healthy'], has('eureka') && ['consul', 'healthy']].filter(Boolean);
     const health = (test) => ['        healthcheck:', `            test: ${test}`, '            interval: 2s', '            timeout: 10s', '            retries: 60'];
     files['compose.yaml'] = lines('# For local development. Use real secrets in production.', 'services:', '    app:', '        build: .', '        ports:',
         `            - "127.0.0.1:${o.port}:${o.port}"`,
@@ -363,7 +579,9 @@ export function generate(o) {
             '            MINIO_ROOT_PASSWORD: local-dev-only', health('["CMD", "mc", "ready", "local"]')],
         has('opensearch') && ['', '    opensearch:', '        image: opensearchproject/opensearch:3.8.0', '        environment:', '            discovery.type: single-node',
             '            DISABLE_SECURITY_PLUGIN: "true"', '            DISABLE_INSTALL_DEMO_CONFIG: "true"', '            OPENSEARCH_JAVA_OPTS: -Xms512m -Xmx512m',
-            health('["CMD", "curl", "-sf", "http://127.0.0.1:9200/_cluster/health"]')]);
+            health('["CMD", "curl", "-sf", "http://127.0.0.1:9200/_cluster/health"]')],
+        has('eureka') && ['', '    consul:', '        image: hashicorp/consul:1.20', '        command: agent -dev -client 0.0.0.0',
+            health('["CMD-SHELL", "wget -q -O - http://127.0.0.1:8500/v1/status/leader | grep -q :"]')]);
 
     const url = `http://127.0.0.1:${o.port}`;
     files['README.md'] = lines(`# ${o.name}`, '', 'A [Winter Boot](https://suvera.github.io/winter-boot/) service.', '', '## Run it', '',
@@ -377,12 +595,16 @@ export function generate(o) {
         has('sqs') && `curl -X POST "${url}/api/messages?text=Hello"   # then look for "SQS message" in the log`,
         has('s3') && [`curl -X POST "${url}/api/files?name=hello.txt&text=Hello"`, `curl ${url}/api/files`],
         has('opensearch') && [`curl -X POST "${url}/api/articles?text=Winter+is+here"`, `curl "${url}/api/articles?q=winter"`],
+        has('eureka') && [`curl -X POST ${url}/api/services`, `curl "${url}/api/services?name=${o.name}"`],
+        has('scim') && [`curl -X POST ${url}/scim/v2/Users -H 'Authorization: Bearer local-dev-only' -H 'Content-Type: application/scim+json' -d '{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],"userName":"alice@example.com","active":true}'`,
+            `curl -G ${url}/scim/v2/Users -H 'Authorization: Bearer local-dev-only' --data-urlencode 'filter=userName eq "alice@example.com"'`],
         has('dtce') && `curl -X POST "${url}/api/word-count?text=one+two+three"`, has('openapi') && `curl ${url}/openapi.json`,
         has('actuator') && `curl ${url}/actuator/health`, '```', '',
         'Run `docker compose up --build` again after you change the code.', '', '## Before production', '',
         '- Set real passwords through environment variables. The ones in `compose.yaml` are for local use only.',
         '- Commit `composer.lock`, so every build installs the same versions. Create it with:', '', '  ```bash',
         '  docker run --rm -v "$(pwd)":/app -w /app composer:2 composer update --no-install --ignore-platform-reqs', '  ```', '',
+        has('scim') && '- Set a long random `SCIM_TOKEN`, for example from `openssl rand -hex 32`, and serve SCIM over HTTPS only.',
         '- The endpoints have no login. Add [Winter Security](https://suvera.github.io/winter-boot/modules/security/) before you expose them.');
     return files;
 }
@@ -403,7 +625,7 @@ export function aiPrompt() {
         '- Replace the project name, namespace and port everywhere. In composer.json and in PHP strings each backslash is doubled.',
         '- Leave out the files, config blocks, compose services and attributes of features I did not choose.',
         '- MySQL instead of PostgreSQL: use the image suvera/winter-boot-mysql-hookall:latest, a `mysql:host=db;port=3306;dbname=app` URL, `BIGINT AUTO_INCREMENT PRIMARY KEY`, and a mysql:8.4 service.',
-        '- No database, Redis, SQS, S3 or OpenSearch: use the image suvera/winter-boot:latest and remove `hook_flags`.',
+        '- No database, Redis, SQS, S3, OpenSearch or service discovery: use the image suvera/winter-boot:latest and remove `hook_flags`.',
         '- Doctrine ORM, only with a database: use the files under "Doctrine ORM variant" in place of the ones with the same path. Add `"suvera/winter-doctrine": "^2.4"` to composer.json, the module `dev\\winterframework\\doctrine\\DoctrineModule` (enabled, no configFile) to application.yml, and under the datasource a `doctrine:` block with `entityPaths: ["/app/src/model"]`.',
         '- Winter Boot looks like Spring Boot but is not the same. Do not invent attributes, classes or config keys. Look them up in https://suvera.github.io/winter-boot/reference/attributes/ and https://suvera.github.io/winter-boot/reference/application-yml/.',
         '- The process stays alive between requests. Never keep data of one request in a static or in a property of a service or controller.',

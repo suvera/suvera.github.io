@@ -19,7 +19,6 @@ Match your use case to a library and package.
 | Relational database with ORM entities | [Doctrine](/winter-boot/modules/doctrine) | `suvera/winter-doctrine` |
 | Redis client for cache or key/value work | [Redis](/winter-boot/modules/data-redis) | `suvera/winter-modules` |
 | Memcached client for lightweight caching | [Memcache](/winter-boot/modules/data-memcache) | `suvera/winter-modules` |
-| Embedded in-memory DB launched with the app (Redis, Ignite, Memcached, Hazelcast) | [Memdb](/winter-boot/modules/memdb) | `suvera/winter-memdb` |
 | Event streaming and pub/sub | [Kafka](/winter-boot/modules/kafka) | `suvera/winter-modules` |
 | Managed AWS message queue | [SQS](/winter-boot/modules/sqs) | `suvera/winter-modules` |
 | S3-compatible object storage | [S3](/winter-boot/modules/s3) | `suvera/winter-modules` |
@@ -68,15 +67,7 @@ Client libraries that connect to external data stores.
   <LinkCard title="Distributed Tasks (DTCE)" href="/winter-boot/modules/dtce" description="Cross-node background task orchestration with pluggable queue and store backends." />
 </CardGrid>
 
-### Embedded in-memory servers (experimental)
-
-Libraries where the framework launches and manages the server process as part of the app lifecycle.
-
-<CardGrid>
-  <LinkCard title="Winter Memdb" href="/winter-boot/modules/memdb" description="Auto-start Redis, Apache Ignite, Memcached, or Hazelcast alongside the application." />
-</CardGrid>
-
-### Planned
+### Security and accounts
 
 <CardGrid>
   <LinkCard title="Security" href="/winter-boot/modules/security" description="Checks who is calling (bearer JWTs from your identity provider) and what they may do: path rules and #[Secured], #[PreAuthorize], #[PermitAll], #[DenyAll]." />

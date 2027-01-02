@@ -173,7 +173,6 @@ composer require suvera/winter-boot suvera/winter-modules
 | `suvera/winter-boot` | Framework core: DI, AOP, REST, PDBC, transactions, migrations, async, scheduling, actuator, telemetry. Always install this. |
 | `suvera/winter-modules` | Integration modules: Kafka, SQS, S3, OpenSearch, Redis, Memcache, DTCE, service discovery (Consul, Netflix Eureka), Security, SAML, SCIM |
 | `suvera/winter-doctrine` | Doctrine ORM and DBAL plus multi-tenant datasources |
-| `suvera/winter-memdb` | Embedded in-memory servers (Redis, Ignite, Memcached, Hazelcast) managed by the app (*experimental*) |
 
 </details>
 
@@ -186,7 +185,7 @@ Extensions you never use only add build time and attack surface.
 | --- | --- | --- |
 | Redis module, DTCE with Redis backend | `redis` (phpredis) | `pecl install redis` |
 | Kafka module, DTCE with Kafka backend | `rdkafka` (needs the `librdkafka-dev` system library) | `pecl install rdkafka` |
-| Memcache module, Memdb Hazelcast client | `memcached` or `memcache` | `pecl install memcached` |
+| Memcache module | `memcached` or `memcache` | `pecl install memcached` |
 | OpenTelemetry tracing | `opentelemetry` | `pecl install opentelemetry` |
 | A relational database | one of `pdo_sqlite`, `pdo_mysql`, `pdo_pgsql`, `pdo_sqlsrv`, `pdo_oci` | via your OS PHP packages |
 | Image processing (how-to guide) | `imagick` | `pecl install imagick` |
