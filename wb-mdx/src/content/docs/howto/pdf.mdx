@@ -23,12 +23,12 @@ No module or `application.yml` entry is needed — the few knobs Dompdf has live
 Four files. The controller streams the bytes with `application/pdf` and a download filename; the service renders HTML (shared template style with the [Email guide](/winter-boot/howto/email)); the config locks down fonts, temp files, and remote access. Switch between them:
 
 <Tabs>
-  <TabItem label="rest/InvoiceController.php">
+  <TabItem label="Controller">
     The download endpoint — start here. PDF bytes go out as a raw string body
     with `MediaType::APPLICATION_PDF`; the filename is built from the integer
     id only, never from user input.
 
-    ```php
+    ```php title="rest/InvoiceController.php"
     <?php
     declare(strict_types=1);
 
@@ -64,12 +64,12 @@ Four files. The controller streams the bytes with `application/pdf` and a downlo
     ```
   </TabItem>
 
-  <TabItem label="service/PdfService.php">
+  <TabItem label="PDF service">
     The renderer. Builds the HTML from a template, renders it, stamps page
     numbers, and returns raw bytes. Uses `output()` — never `stream()`, which
     echoes and exits and has no place in a long-running server worker.
 
-    ```php
+    ```php title="service/PdfService.php"
     <?php
     declare(strict_types=1);
 
@@ -131,12 +131,12 @@ Four files. The controller streams the bytes with `application/pdf` and a downlo
     ```
   </TabItem>
 
-  <TabItem label="config/PdfConfig.php">
+  <TabItem label="PDF config">
     Sane, locked-down defaults. Remote URLs stay disabled (templates must not
     fetch the network at render time), DejaVu covers non-Latin names, and temp
     files go to the system temp dir.
 
-    ```php
+    ```php title="config/PdfConfig.php"
     <?php
     declare(strict_types=1);
 
@@ -162,11 +162,11 @@ Four files. The controller streams the bytes with `application/pdf` and a downlo
     ```
   </TabItem>
 
-  <TabItem label="templates/invoice.php">
+  <TabItem label="Template">
     Invoices are HTML with print CSS: `@page` margins, inline styles (mail
     clients and Dompdf both ignore external stylesheets), escaped output.
 
-    ```php
+    ```php title="templates/invoice.php"
     <html>
     <head>
       <style>

@@ -39,13 +39,13 @@ Install the framework and modules packages as described in the [Installation](/w
 
 ## Source files
 
-Switch between the five source files. Each tab shows the exact file from the sample.
+Each tab is one part of the app. The file path is shown above the code, and the code is the exact file from the sample.
 
 <Tabs>
-  <TabItem label="DtceSampleApplication.php">
+  <TabItem label="App">
     The single entry point. It points Winter Boot at the `config` directory and at the sample namespace.
 
-    ```php
+    ```php title="src/DtceSampleApplication.php"
     <?php
 
     namespace dev\example;
@@ -68,10 +68,10 @@ Switch between the five source files. Each tab shows the exact file from the sam
     ```
   </TabItem>
 
-  <TabItem label="InvoiceTotalWorker.php">
+  <TabItem label="Worker">
     The worker. It extends `AbstractTaskWorker`, computes subtotal, discount, tax, and total for one order, appends one line per order to a file, and returns the breakdown as an `ArrayOutput`.
 
-    ```php
+    ```php title="src/task/InvoiceTotalWorker.php"
     <?php
 
     namespace dev\example\task;
@@ -137,10 +137,10 @@ Switch between the five source files. Each tab shows the exact file from the sam
     The `Wlf4p` trait gives you the `logInfo()` helper used on the last lines. DTCE calls `work()` with the task input and stores the returned `TaskOutput` for the caller to read back.
   </TabItem>
 
-  <TabItem label="InvoiceDemoController.php">
+  <TabItem label="Controller">
     The controller. It autowires `TaskExecutionServiceFactory` and exposes two endpoints: one that prices a single order with `executeTask()`, and one that settles a batch of sample orders as a single job with `executeJob()`.
 
-    ```php
+    ```php title="src/controller/InvoiceDemoController.php"
     <?php
 
     namespace dev\example\controller;
@@ -243,10 +243,10 @@ Switch between the five source files. Each tab shows the exact file from the sam
     ```
   </TabItem>
 
-  <TabItem label="bin/application.php">
+  <TabItem label="Launch script">
     The launch script. It loads the Composer autoloader and starts the application.
 
-    ```php
+    ```php title="bin/application.php"
     <?php
 
     use dev\example\DtceSampleApplication;
@@ -257,10 +257,10 @@ Switch between the five source files. Each tab shows the exact file from the sam
     ```
   </TabItem>
 
-  <TabItem label="composer.json">
+  <TabItem label="Composer">
     The sample declares framework dependencies with PSR-4 autoloading for its own namespace.
 
-    ```json
+    ```json title="composer.json"
     {
         "name": "suvera/winter-boot-dtce-sample",
         "require": {

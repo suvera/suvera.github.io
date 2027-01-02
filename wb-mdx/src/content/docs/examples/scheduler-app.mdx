@@ -46,13 +46,13 @@ Install the framework package as described in the [Installation](/winter-boot/in
 
 ## Source files
 
-Switch between the source files. Each tab shows the exact file from the sample.
+Each tab is one part of the app. The file path is shown above the code, and the code is the exact file from the sample.
 
 <Tabs>
-  <TabItem label="SchedulerSampleApplication.php">
+  <TabItem label="App">
     The single entry point. `#[EnableScheduling]` activates the `#[Scheduled]` ticks in the scanned namespace.
 
-    ```php
+    ```php title="src/SchedulerSampleApplication.php"
     <?php
 
     namespace dev\example;
@@ -77,10 +77,10 @@ Switch between the source files. Each tab shows the exact file from the sample.
     ```
   </TabItem>
 
-  <TabItem label="schedule/MaintenanceScheduler.php">
+  <TabItem label="Scheduled jobs">
     The jobs. `hourlyCleanup()` deletes temp files older than one hour, and `dailySummary()` appends a one-line summary to the log. Each method is public, takes no arguments, returns void, and declares exactly one interval.
 
-    ```php
+    ```php title="src/schedule/MaintenanceScheduler.php"
     <?php
 
     namespace dev\example\schedule;
@@ -144,10 +144,10 @@ Switch between the source files. Each tab shows the exact file from the sample.
     `fixedDelay` waits that many seconds after the previous run completes before starting the next, so runs never overlap. `initialDelay` postpones the first run after boot. All values are in seconds and must be positive. `cron` (2.4+) runs on a [cron expression](/winter-boot/async/scheduling#cron-expressions-24) in a time zone instead.
   </TabItem>
 
-  <TabItem label="bin/application.php">
+  <TabItem label="Launch script">
     The launch script. It loads the Composer autoloader and starts the application.
 
-    ```php
+    ```php title="bin/application.php"
     <?php
 
     use dev\example\SchedulerSampleApplication;
@@ -158,10 +158,10 @@ Switch between the source files. Each tab shows the exact file from the sample.
     ```
   </TabItem>
 
-  <TabItem label="composer.json">
+  <TabItem label="Composer">
     The sample declares the framework dependency with PSR-4 autoloading for its own namespace.
 
-    ```json
+    ```json title="composer.json"
     {
         "name": "suvera/winter-boot-scheduler-sample",
         "require": {

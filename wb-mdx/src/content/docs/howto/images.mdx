@@ -45,12 +45,12 @@ Requests stay fast (store + insert + send); all pixel work happens in consumer w
 Four files: the tracking table, the controller that accepts uploads and enqueues jobs, the consumer that the SQS workers run, and the service that processes pixels. Switch between them:
 
 <Tabs>
-  <TabItem label="rest/MediaController.php">
+  <TabItem label="Controller">
     The boundary — start here. Accepts one file field, rejects anything that
     is not a clean upload, stores it under a random name (nothing of the
     client filename survives), records the job, and sends its id to the queue.
 
-    ```php
+    ```php title="rest/MediaController.php"
     <?php
     declare(strict_types=1);
 
@@ -140,14 +140,14 @@ Four files: the tracking table, the controller that accepts uploads and enqueues
     ```
   </TabItem>
 
-  <TabItem label="service/ImageService.php">
+  <TabItem label="Image service">
     The pixel work. Called by the consumer below — never by the controller.
     Validates the file is a real image within pixel budgets *before* the
     expensive decode (decompression bombs are real), then writes the variants,
     strips metadata, and records the outcome. Any failure marks the job failed
     with a logged cause — jobs never sit in `pending` forever.
 
-    ```php
+    ```php title="service/ImageService.php"
     <?php
     declare(strict_types=1);
 
@@ -253,14 +253,14 @@ Four files: the tracking table, the controller that accepts uploads and enqueues
     ```
   </TabItem>
 
-  <TabItem label="consumer/ImageProcessConsumer.php">
+  <TabItem label="Consumer">
     The worker the SQS processes run. It extends `AbstractConsumer`, so the
     framework instantiates it auto-wired (`#[Autowired]` works) and deletes
     each message after `consume()` returns. Malformed messages are logged and
     skipped — returning normally deletes them instead of redelivering poison
     forever.
 
-    ```php
+    ```php title="consumer/ImageProcessConsumer.php"
     <?php
     declare(strict_types=1);
 
@@ -297,11 +297,11 @@ Four files: the tracking table, the controller that accepts uploads and enqueues
     ```
   </TabItem>
 
-  <TabItem label="005-media.sql">
+  <TabItem label="Database table">
     Job tracking. `source_name` holds the random inbox id; `variants` holds
     the finished file map as JSON; `error` stays a generic message.
 
-    ```sql
+    ```sql title="005-media.sql"
     CREATE TABLE media_jobs (
         id BIGINT NOT NULL PRIMARY KEY AUTO_INCREMENT,
         source_name VARCHAR(64) NOT NULL,

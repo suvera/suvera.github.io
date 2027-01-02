@@ -5,6 +5,8 @@ sidebar:
 description: "Remember logged-in users across requests: log in, read the session, and log out with RequestSession."
 ---
 
+import { Aside } from '@astrojs/starlight/components';
+
 When someone logs in to your app, you want the app to remember them on every page after that. That memory is called a **session**: the server stores a few facts (for example, the username), and the browser holds a small cookie with a session id that points to those facts.
 
 Each server worker handles many requests over its lifetime, so session data must live in per-request objects — never in static or shared variables. Winter Boot gives you three pieces for this: `SessionManager` opens and saves sessions, `RequestSession` holds one request's session data, and `SessionOptions` describes the cookie.
@@ -136,7 +138,38 @@ The same list applies to the shared KV cache and shared queue. Without the key, 
 
 ## Where sessions are kept
 
-Out of the box, sessions are stored in files on the server — fine for getting started or a single server. For several servers, or sessions that must survive a restart, use a database or Redis instead by declaring one store bean (it must return `\SessionHandlerInterface`):
+Out of the box, sessions are stored in files on the server. That is fine for getting started and for a single server. If you run several servers, or your containers are replaced on every release, use a [database](#database-sessions) or [Redis](#redis-sessions) instead. You switch by declaring one store bean that returns `\SessionHandlerInterface`.
+
+<Aside type="caution">
+  The file store works from Winter Boot 2.4.6. In earlier versions the default store fails with "Session is not active" when a session is saved, so declare one of the store beans below.
+</Aside>
+
+### File sessions
+
+This is the default, and it needs no setup:
+
+- Every app keeps its sessions in its own private folder inside the system's temp folder. All workers of one server share it.
+- Sessions survive a restart of the app, but not a replaced container.
+- A session ends 24 hours after its last `commit()`, even when `expirySecs` in `SessionOptions` is longer. Expired files are removed for you.
+
+To choose the folder or the lifetime yourself, declare the bean:
+
+```php title="SessionConfig.php"
+use dev\winterframework\stereotype\Bean;
+use dev\winterframework\stereotype\Configuration;
+use dev\winterframework\web\session\FileSessionStore;
+
+#[Configuration]
+class SessionConfig
+{
+    #[Bean]
+    public function sessionStore(): \SessionHandlerInterface
+    {
+        // Ends one hour after the last commit(). Use 0 for sessions that never end.
+        return new FileSessionStore('/var/lib/myapp/sessions', ttlSecs: 3600);
+    }
+}
+```
 
 ### Database sessions
 

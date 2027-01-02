@@ -47,13 +47,13 @@ Install the framework package as described in the [Installation](/winter-boot/in
 
 ## Source files
 
-Switch between the source files. Each tab shows the exact file from the sample.
+Each tab is one part of the app. The file path is shown above the code, and the code is the exact file from the sample.
 
 <Tabs>
-  <TabItem label="AopSampleApplication.php">
+  <TabItem label="App">
     The single entry point. No extra `#[Enable*]` attribute is needed — AOP support is always on.
 
-    ```php
+    ```php title="src/AopSampleApplication.php"
     <?php
 
     namespace dev\example;
@@ -76,10 +76,10 @@ Switch between the source files. Each tab shows the exact file from the sample.
     ```
   </TabItem>
 
-  <TabItem label="aop/RequireCustomHeader.php">
+  <TabItem label="Attribute">
     The attribute. It declares which header and value to require (with defaults), hands out one shared interceptor instance, and validates at boot that it sits on a suitable public method.
 
-    ```php
+    ```php title="src/aop/RequireCustomHeader.php"
     <?php
     declare(strict_types=1);
 
@@ -128,10 +128,10 @@ Switch between the source files. Each tab shows the exact file from the sample.
     `#[StereoTyped]` is what makes the scanner discover your attribute class. `isPerInstance() => false` shares one interceptor across all guarded methods.
   </TabItem>
 
-  <TabItem label="aop/RequireCustomHeaderInterceptor.php">
+  <TabItem label="Interceptor">
     The advice. `begin()` runs before the endpoint body: it reads the header from the request and calls `stopExecution()` with a `403` response on mismatch, so the body never runs. Throwing from `begin()` would surface as a `500` — denying via `stopExecution()` is what produces the `403`.
 
-    ```php
+    ```php title="src/aop/RequireCustomHeaderInterceptor.php"
     <?php
     declare(strict_types=1);
 
@@ -193,10 +193,10 @@ Switch between the source files. Each tab shows the exact file from the sample.
     ```
   </TabItem>
 
-  <TabItem label="rest/AopDemoController.php">
+  <TabItem label="Controller">
     The guarded endpoint, protected by the `#[RequireCustomHeader]` advice.
 
-    ```php
+    ```php title="src/rest/AopDemoController.php"
     <?php
     declare(strict_types=1);
 
@@ -225,10 +225,10 @@ Switch between the source files. Each tab shows the exact file from the sample.
     To guard another endpoint, annotate it the same way. The header name and value are optional parameters: `#[RequireCustomHeader(headerName: "X-Api-Key", expectedValue: "secret")]`.
   </TabItem>
 
-  <TabItem label="bin/application.php">
+  <TabItem label="Launch script">
     The launch script. It loads the Composer autoloader and starts the application.
 
-    ```php
+    ```php title="bin/application.php"
     <?php
 
     use dev\example\AopSampleApplication;
@@ -239,10 +239,10 @@ Switch between the source files. Each tab shows the exact file from the sample.
     ```
   </TabItem>
 
-  <TabItem label="composer.json">
+  <TabItem label="Composer">
     The sample declares the framework dependency with PSR-4 autoloading for its own namespace.
 
-    ```json
+    ```json title="composer.json"
     {
         "name": "suvera/winter-boot-aop-sample",
         "require": {

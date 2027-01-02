@@ -33,12 +33,12 @@ gemini:
 Two files: a service owning the API call (dedicated long-timeout client, response parsing, status mapping) and a thin controller. Switch between them:
 
 <Tabs>
-  <TabItem label="rest/AssistController.php">
+  <TabItem label="Controller">
     The endpoint — start here. Takes a prompt, returns the answer text, and
     maps AI failures to generic statuses (never forwards provider errors or
     keys to the browser).
 
-    ```php
+    ```php title="rest/AssistController.php"
     <?php
     declare(strict_types=1);
 
@@ -82,12 +82,12 @@ Two files: a service owning the API call (dedicated long-timeout client, respons
     ```
   </TabItem>
 
-  <TabItem label="service/GeminiService.php">
+  <TabItem label="Gemini service">
     The integration. Posts `generateContent` with the key as a query param,
     extracts the first text part, and converts every failure into a
     `GeminiException` carrying an HTTP status plus a browser-safe message.
 
-    ```php
+    ```php title="service/GeminiService.php"
     <?php
     declare(strict_types=1);
 

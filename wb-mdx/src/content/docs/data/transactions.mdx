@@ -134,6 +134,32 @@ Annotate any service or component method with `#[Transactional]` to have the fra
 | `PROPAGATION_NEVER` | `5` | Run non-transactionally; throw an exception if a transaction exists |
 | `PROPAGATION_NESTED` | `6` | Run within a savepoint of the current transaction — **not supported by the PDO/OCI managers** (throws) |
 
+### When an Inner Call Fails
+
+With `PROPAGATION_REQUIRED`, a method that calls another `#[Transactional]` method shares one transaction with it. If the inner method fails, the whole transaction can only be rolled back, even when the outer method catches the exception and carries on.
+
+Since 2.4.6 the outer call then throws `UnexpectedRollbackException` (`WINTER-TXN-0005`), as in Spring, so its caller never believes that the work was saved. Earlier versions rolled back and returned normally.
+
+```php title="OrderService.php"
+#[Transactional]
+public function placeOrder(Order $order): void {
+    $this->orders->save($order);
+    try {
+        $this->loyalty->addPoints($order);   // also #[Transactional]
+    } catch (LoyaltyException $e) {
+        // Too late: the shared transaction is already marked for rollback.
+    }
+}   // throws UnexpectedRollbackException; the order is not saved
+```
+
+Choose what you need:
+
+- **Everything or nothing:** do not catch the exception. The caller gets the original error.
+- **Keep the outer work:** put `#[Transactional(propagation: Transaction::PROPAGATION_REQUIRES_NEW)]` on the inner method, so that it has its own transaction.
+- **Keep the inner work too:** list the exception in the inner method's `noRollbackFor`.
+
+An outer method that fails or rolls back by itself does not get this exception, and neither does a read-only transaction.
+
 ---
 
 ## Programmatic Transaction Management

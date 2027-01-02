@@ -1,0 +1,312 @@
+---
+title: "Winter SAML: SAML 2.0 Single Sign-On Library"
+sidebar:
+  label: "SAML"
+description: "Let people sign in to your Winter Boot app with their company account over SAML 2.0, using identity providers such as Okta, Entra ID or Keycloak."
+---
+
+import { Aside, LinkCard, Steps, TabItem, Tabs } from '@astrojs/starlight/components';
+
+Your customer says: "Our people must sign in with their company account." That is **single sign-on**, and in many companies it means **SAML**. Your app never sees a password. It sends the browser to the company's identity provider, and the browser comes back with a signed note that says who the person is.
+
+Winter SAML writes the request and checks that note. It uses no PHP superglobals and no PHP session, so it is safe on a Swoole server.
+
+| Word | What it means |
+| --- | --- |
+| **Identity provider (IdP)** | The system that knows the passwords, such as Okta, Entra ID or Keycloak. |
+| **Service provider (SP)** | Your app. |
+| **Assertion** | The signed note that says who signed in. |
+| **ACS URL** | The address in your app where the browser delivers the note. |
+
+## Setup
+
+Install `suvera/winter-modules` as described in [Installation](/winter-boot/installation/). Winter SAML is a library, not a module you switch on. It needs the PHP extensions `bcmath`, `dom`, `openssl` and `zlib`, which the Winter Boot Docker images include.
+
+Composer asks about one plugin of the SAML package. Your app does not need it, so switch it off in your `composer.json`:
+
+```json title="composer.json"
+{
+    "config": {
+        "allow-plugins": {
+            "simplesamlphp/composer-xmlprovider-installer": false
+        }
+    }
+}
+```
+
+## How a sign-in works
+
+1. The person opens `/saml/login`. Your app remembers the request and sends the browser to the IdP.
+2. The IdP signs the person in and sends the browser to `/saml/acs` with the signed assertion.
+3. Your app checks it, starts a [session](/winter-boot/core/request-sessions/), and sends the person on.
+
+The IdP's answer comes from another website, so the browser may leave out your session cookie. That is why the pending request is kept in Redis under its own id, not in the session.
+
+## A working sign-in
+
+This example keeps the pending requests and the sessions in Redis, so switch on the [Redis module](/winter-boot/modules/data-redis/) first.
+
+<Steps>
+
+1. **Describe both sides**
+
+   Your IdP administrator gives you the last three values. The certificate is public, so it can live in a file next to your config.
+
+   ```yaml title="config/application.yml"
+   propertySources:
+       -   name: env
+           provider: dev\winterframework\io\EnvPropertySource
+
+   saml:
+       appUrl: "$env.APP_URL || 'http://127.0.0.1:8080'"
+       idpEntityId: "$env.SAML_IDP_ENTITY_ID"
+       idpSsoUrl: "$env.SAML_IDP_SSO_URL"
+       idpCertificateFile: "$env.SAML_IDP_CERTIFICATE_FILE"
+   ```
+
+   If a variable is missing, the app refuses to start. In a project from [Create a Project](/winter-boot/create-project/), set them on both the `app` and the `migrate` service in `compose.yaml`, because both read this file.
+
+2. **Add the three classes**
+
+   <Tabs>
+     <TabItem label="Controller">
+       The three addresses of a service provider: login, ACS and metadata.
+
+       ```php title="src/saml/SamlController.php"
+       <?php
+       declare(strict_types=1);
+
+       namespace acme\hello\saml;
+
+       use dev\winterframework\data\redis\phpredis\PhpRedisTemplate;
+       use dev\winterframework\saml\IdentityProviderSettings;
+       use dev\winterframework\saml\SamlException;
+       use dev\winterframework\saml\SamlServiceProvider;
+       use dev\winterframework\saml\ServiceProviderSettings;
+       use dev\winterframework\stereotype\Autowired;
+       use dev\winterframework\stereotype\RestController;
+       use dev\winterframework\stereotype\Value;
+       use dev\winterframework\stereotype\web\GetMapping;
+       use dev\winterframework\stereotype\web\PostMapping;
+       use dev\winterframework\util\log\Wlf4p;
+       use dev\winterframework\web\http\HttpRequest;
+       use dev\winterframework\web\http\HttpStatus;
+       use dev\winterframework\web\http\ResponseEntity;
+       use dev\winterframework\web\session\SessionManager;
+       use dev\winterframework\web\session\SessionOptions;
+       use SessionHandlerInterface;
+
+       #[RestController]
+       class SamlController {
+           use Wlf4p;
+
+           #[Autowired]
+           private PhpRedisTemplate $redis;
+
+           #[Autowired]
+           private RedisReplayStore $replayStore;
+
+           #[Autowired]
+           private SessionManager $sessions;
+
+           #[Autowired]
+           private SessionHandlerInterface $sessionStore;
+
+           #[Value('${saml.appUrl}')]
+           private string $appUrl;
+
+           #[Value('${saml.idpEntityId}')]
+           private string $idpEntityId;
+
+           #[Value('${saml.idpSsoUrl}')]
+           private string $idpSsoUrl;
+
+           #[Value('${saml.idpCertificateFile}')]
+           private string $idpCertificateFile;
+
+           #[GetMapping(path: '/saml/login')]
+           public function login(): ResponseEntity {
+               $redirect = new SamlServiceProvider()->startLogin($this->app(), $this->idp());
+               // The person has ten minutes to sign in.
+               $this->redis->setEx('saml:request:' . $redirect->requestId, 600, '1');
+
+               return ResponseEntity::movedAway()->withHeader('Location', $redirect->url);
+           }
+
+           #[PostMapping(path: '/saml/acs')]
+           public function acs(HttpRequest $request): ResponseEntity {
+               $saml = new SamlServiceProvider();
+               $post = $request->getPostParams();
+               $requestId = $saml->inResponseTo($post);
+               // getDel: every request can be answered only once.
+               $known = $requestId !== null && $this->redis->getDel('saml:request:' . $requestId);
+
+               try {
+                   $person = $saml->finishLogin($this->app(), $this->idp(), $post, $known ? $requestId : null, $this->replayStore);
+               } catch (SamlException $e) {
+                   // The log gets the reason. The browser gets no details.
+                   self::logWarning('SAML sign-in refused: ' . $e->getMessage());
+
+                   return ResponseEntity::status(HttpStatus::$FORBIDDEN)->withJson(['error' => 'Sign-in failed']);
+               }
+
+               $options = new SessionOptions(name: 'SID', expirySecs: 3600, secure: str_starts_with($this->appUrl, 'https://'));
+               $session = $this->sessions->open($request, $this->sessionStore, $options);
+               $session->regenerateId();
+               $session->setUsername($person->nameId);
+
+               $response = ResponseEntity::movedAway()->withHeader('Location', '/');
+               $this->sessions->commit($session, $response, $this->sessionStore, $options);
+
+               return $response;
+           }
+
+           #[GetMapping(path: '/saml/metadata')]
+           public function metadata(): ResponseEntity {
+               return ResponseEntity::ok(new SamlServiceProvider()->metadata($this->app()))
+                   ->withContentType('application/samlmetadata+xml');
+           }
+
+           private function app(): ServiceProviderSettings {
+               return new ServiceProviderSettings($this->appUrl . '/saml/metadata', $this->appUrl . '/saml/acs');
+           }
+
+           private function idp(): IdentityProviderSettings {
+               return new IdentityProviderSettings($this->idpEntityId, $this->idpSsoUrl, [file_get_contents($this->idpCertificateFile)]);
+           }
+       }
+       ```
+     </TabItem>
+     <TabItem label="Replay store">
+       Remembers every assertion that was used, so a stolen one cannot be used again. Redis shares it between all your processes and servers.
+
+       ```php title="src/saml/RedisReplayStore.php"
+       <?php
+       declare(strict_types=1);
+
+       namespace acme\hello\saml;
+
+       use dev\winterframework\data\redis\phpredis\PhpRedisTemplate;
+       use dev\winterframework\saml\SamlReplayStore;
+       use dev\winterframework\stereotype\Autowired;
+       use dev\winterframework\stereotype\Component;
+
+       #[Component]
+       class RedisReplayStore implements SamlReplayStore {
+           #[Autowired]
+           private PhpRedisTemplate $redis;
+
+           public function claim(string $assertionId, int $expiresAt): bool {
+               $seconds = max(1, $expiresAt - time());
+
+               // nx: only the first caller gets true.
+               return (bool)$this->redis->set('saml:used:' . hash('sha256', $assertionId), '1', ['nx', 'ex' => $seconds]);
+           }
+       }
+       ```
+     </TabItem>
+     <TabItem label="Session store">
+       Keeps the sessions of people who signed in. Skip it if your app already has a session store.
+
+       ```php title="src/saml/SessionConfig.php"
+       <?php
+       declare(strict_types=1);
+
+       namespace acme\hello\saml;
+
+       use dev\winterframework\data\redis\phpredis\PhpRedisTemplate;
+       use dev\winterframework\data\redis\session\RedisSessionStore;
+       use dev\winterframework\stereotype\Autowired;
+       use dev\winterframework\stereotype\Bean;
+       use dev\winterframework\stereotype\Configuration;
+       use SessionHandlerInterface;
+
+       #[Configuration]
+       class SessionConfig {
+           #[Autowired]
+           private PhpRedisTemplate $redis;
+
+           #[Bean]
+           public function sessionStore(): SessionHandlerInterface {
+               return new RedisSessionStore($this->redis, keyPrefix: 'hello:session:', ttlSecs: 3600);
+           }
+       }
+       ```
+     </TabItem>
+   </Tabs>
+
+3. **Introduce your app to the IdP**
+
+   Give the administrator the address of `/saml/metadata`. If they prefer to type the values in, these are the two they need:
+
+   | Their field | Your value |
+   | --- | --- |
+   | Entity ID, or Audience | `https://your-app.example.com/saml/metadata` |
+   | ACS URL, or Reply URL | `https://your-app.example.com/saml/acs` |
+
+4. **Sign in**
+
+   Open `/saml/login` in a browser. After the IdP signs you in, you are back in your app with a session.
+
+</Steps>
+
+<Aside type="caution">
+  `appUrl` must be exactly the address people see in the browser, including `https://`. The IdP signs its answer for that address, and a different one is refused.
+</Aside>
+
+## Who signed in
+
+`finishLogin()` returns a `SamlIdentity`:
+
+```php
+$person->nameId;                       // usually the email address
+$person->attribute('email');           // first value of an attribute, or null
+$person->attributes['groups'] ?? [];   // every value
+```
+
+Attribute names differ between identity providers. Ask your administrator which ones they send.
+
+A valid sign-in tells you who the person is, not what they may do. Look the person up in your own users before you give them access.
+
+## What is checked
+
+`finishLogin()` throws a `SamlException` unless all of this is true:
+
+- the response or its assertion is signed with one of the IdP's certificates;
+- it comes from the IdP you configured and is meant for your app;
+- it answers a request your app really sent;
+- it is not expired (60 seconds of clock difference are allowed);
+- it was not used before.
+
+## Useful options
+
+**The IdP changes its certificate.** Pass the old and the new one while both are in use:
+
+```php
+new IdentityProviderSettings($entityId, $ssoUrl, [$oldCertificate, $newCertificate]);
+```
+
+**Ask for a fresh sign-in** before a sensitive change. Some identity providers ignore the request, so check the answer:
+
+```php
+$redirect = $saml->startLogin($app, $idp, forceAuthn: true);
+
+// later, at the ACS, after finishLogin():
+if (!$person->authenticatedWithin(300)) {
+    // the IdP reused an older sign-in: ask for another proof
+}
+```
+
+**Let people start at the IdP**, from a tile on their company dashboard. This is off by default, because such an answer matches no request of yours:
+
+```php
+new ServiceProviderSettings($entityId, $acsUrl, allowIdpInitiated: true);
+```
+
+## Not supported yet
+
+- signed sign-in requests
+- encrypted assertions
+- single logout
+
+<LinkCard title="SCIM" href="/winter-boot/modules/scim/" description="SAML signs people in. SCIM creates and removes their accounts automatically." />

@@ -50,11 +50,11 @@ buffering plus `htmlspecialchars` is enough for transactional mail). Switch
 between them:
 
 <Tabs>
-  <TabItem label="config/MailConfig.php">
+  <TabItem label="Mail config">
     The transport comes from the DSN, so switching providers (MailHog →
     Mailtrap → SES) is a config change, not a code change.
 
-    ```php
+    ```php title="config/MailConfig.php"
     <?php
     declare(strict_types=1);
 
@@ -88,12 +88,12 @@ between them:
     ```
   </TabItem>
 
-  <TabItem label="service/EmailService.php">
+  <TabItem label="Email service">
     One place that sends mail. Failures are caught, logged without the body,
     and reported as `false` — SMTP errors must never bubble up as `500`s with
     recipient details. `sendAsync()` runs in a worker (see section 3).
 
-    ```php
+    ```php title="service/EmailService.php"
     <?php
     declare(strict_types=1);
 
@@ -164,11 +164,11 @@ between them:
     ```
   </TabItem>
 
-  <TabItem label="templates/emails/welcome-email.php">
+  <TabItem label="Template">
     A template is just PHP with escaped output. Keep styling inline — mail
     clients ignore external stylesheets.
 
-    ```php
+    ```php title="templates/emails/welcome-email.php"
     <h1>Hi, <?= htmlspecialchars($username ?? 'there') ?>!</h1>
     <p>Your account is ready. Reply to this email if you need help.</p>
     ```

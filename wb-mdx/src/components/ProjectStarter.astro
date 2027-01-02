@@ -1,0 +1,138 @@
+---
+// Form that builds a starter project in the visitor's browser. Nothing is sent
+// to a server; the templates live in src/starter/generate.mjs.
+import { DATABASES, DEFAULTS, FEATURES } from '../starter/generate.mjs';
+---
+
+<form class="starter not-content" novalidate>
+  <div class="field">
+    <label for="ps-name">Project name</label>
+    <input id="ps-name" name="name" value={DEFAULTS.name} autocomplete="off" spellcheck="false" aria-describedby="ps-name-error" />
+    <p class="error" id="ps-name-error" data-error="name"></p>
+  </div>
+  <div class="field">
+    <label for="ps-namespace">PHP namespace</label>
+    <input id="ps-namespace" name="namespace" value={DEFAULTS.namespace} autocomplete="off" spellcheck="false" aria-describedby="ps-namespace-error" />
+    <p class="error" id="ps-namespace-error" data-error="namespace"></p>
+  </div>
+  <div class="field">
+    <label for="ps-port">HTTP port</label>
+    <input id="ps-port" name="port" type="number" min="1024" max="65535" value={DEFAULTS.port} aria-describedby="ps-port-error" />
+    <p class="error" id="ps-port-error" data-error="port"></p>
+  </div>
+  <fieldset>
+    <legend>Database</legend>
+    <div class="choices">
+      {Object.entries(DATABASES).map(([id, label]) => (
+        <label class="choice"><input type="radio" name="database" value={id} checked={id === DEFAULTS.database} /><span>{label}</span></label>
+      ))}
+    </div>
+    <p class="hint">A database also adds <code>#[EnableTransactionManagement]</code>, so <code>#[Transactional]</code> works from the start.</p>
+  </fieldset>
+  {[['Features', false], ['Winter libraries', true]].map(([title, library]) => (
+    <fieldset>
+      <legend>{title}</legend>
+      {library && <p class="hint">Ready-made connections from <a href="https://github.com/suvera/winter-modules">winter-modules</a> and <a href="https://github.com/suvera/winter-doctrine">winter-doctrine</a>. If one needs a server, the project includes it for local use.</p>}
+      <div class="features">
+        {FEATURES.filter((f) => Boolean(f.library) === library).map((f) => (
+          <label class="choice">
+            <input type="checkbox" name="features" value={f.id} checked={DEFAULTS.features.includes(f.id)} data-needs-database={f.needsDatabase} />
+            <span>{f.label}<small>{f.hint}</small></span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  ))}
+  <details>
+    <summary>Files in your project (<span data-count></span>)</summary>
+    <ul data-files></ul>
+  </details>
+  <button type="submit">Download project (.zip)</button>
+  <p class="status" role="status"></p>
+  <noscript>This form needs JavaScript. You can use the AI prompt below or follow the Quickstart instead.</noscript>
+</form>
+
+<script>
+  import { generate, validate } from '../starter/generate.mjs';
+  import { zip } from '../starter/zip.mjs';
+
+  for (const form of document.querySelectorAll<HTMLFormElement>('form.starter')) {
+    const status = form.querySelector<HTMLElement>('.status')!;
+    const options = () => {
+      const data = new FormData(form);
+      return {
+        name: String(data.get('name')).trim(),
+        // Forgive a pasted leading or trailing backslash.
+        namespace: String(data.get('namespace')).trim().replace(/^\\+|\\+$/g, ''),
+        port: Number(data.get('port')),
+        database: String(data.get('database')),
+        features: data.getAll('features').map(String),
+      };
+    };
+    const check = () => {
+      // Some features make no sense without a database; grey them out.
+      const noDatabase = new FormData(form).get('database') === 'none';
+      for (const box of form.querySelectorAll<HTMLInputElement>('[data-needs-database]')) box.disabled = noDatabase;
+      const o = options();
+      const errors: Record<string, string> = validate(o);
+      for (const el of form.querySelectorAll<HTMLElement>('[data-error]')) {
+        const field = el.dataset.error!;
+        el.textContent = errors[field] ?? '';
+        form.querySelector(`[name="${field}"]`)!.setAttribute('aria-invalid', String(field in errors));
+      }
+      if (Object.keys(errors).length === 0) {
+        const paths = Object.keys(generate(o)).sort();
+        form.querySelector('[data-count]')!.textContent = String(paths.length);
+        form.querySelector('[data-files]')!.replaceChildren(...paths.map((p) => {
+          const li = document.createElement('li');
+          li.textContent = p;
+          return li;
+        }));
+      }
+      return errors;
+    };
+    form.addEventListener('input', () => { status.textContent = ''; check(); });
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const first = Object.keys(check())[0];
+      if (first) {
+        form.querySelector<HTMLElement>(`[name="${first}"]`)!.focus();
+        return;
+      }
+      const o = options();
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(new Blob([zip(generate(o), o.name)], { type: 'application/zip' }));
+      link.download = `${o.name}.zip`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+      status.textContent = `${o.name}.zip was created. Unzip it, open the folder and run: docker compose up --build`;
+    });
+    check();
+  }
+</script>
+
+<style>
+  .starter { display: grid; gap: 1.25rem; max-width: 44rem; margin-block: 1.5rem; padding: 1.5rem; border: 1px solid var(--sl-color-gray-5); border-radius: 0.5rem; }
+  .field { display: grid; gap: 0.35rem; }
+  .field > label, legend { font-weight: 600; color: var(--sl-color-white); }
+  .field input { font: inherit; font-family: var(--__sl-font-mono, monospace); padding: 0.5rem 0.75rem; color: var(--sl-color-white); background: var(--sl-color-bg); border: 1px solid var(--sl-color-gray-4); border-radius: 0.25rem; width: 100%; }
+  .field input[aria-invalid='true'] { border-color: var(--sl-color-red); }
+  .error { margin: 0; font-size: var(--sl-text-sm); color: var(--sl-color-red); }
+  .error:empty, .status:empty { display: none; }
+  fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+  legend { padding: 0; margin-bottom: 0.5rem; }
+  .choices { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; }
+  .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 0.75rem 1.5rem; }
+  .choice { display: flex; gap: 0.6rem; align-items: baseline; cursor: pointer; }
+  .choice input { accent-color: var(--sl-color-accent); flex: none; }
+  .hint { margin: 0 0 0.75rem; color: var(--sl-color-gray-2); font-size: var(--sl-text-sm); }
+  .hint a { color: var(--sl-color-text-accent); }
+  .choice:has(input:disabled) { opacity: 0.55; cursor: not-allowed; }
+  .choice small { display: block; color: var(--sl-color-gray-3); font-size: var(--sl-text-sm); }
+  summary { cursor: pointer; }
+  details ul { margin: 0.5rem 0 0; padding-left: 1.25rem; font-family: var(--__sl-font-mono, monospace); font-size: var(--sl-text-sm); overflow-wrap: anywhere; }
+  button { justify-self: start; font: inherit; font-weight: 600; padding: 0.6rem 1.25rem; border: 0; border-radius: 0.25rem; cursor: pointer; color: var(--sl-color-text-invert); background: var(--sl-color-text-accent); }
+  button:hover { filter: brightness(1.1); }
+  .starter :focus-visible { outline: 2px solid var(--sl-color-text-accent); outline-offset: 2px; }
+  .status { margin: 0; }
+</style>

@@ -134,11 +134,11 @@ ABAC needs three tables: subject facts, the policies themselves, and a resource 
 Four pieces, each with one job. Switch between the source files:
 
 <Tabs>
-  <TabItem label="service/AbacService.php">
+  <TabItem label="Contract">
     The contract. Callers pass ids and context; the implementation resolves
     every attribute itself, so enforcement points stay thin.
 
-    ```php
+    ```php title="service/AbacService.php"
     <?php
     declare(strict_types=1);
 
@@ -164,13 +164,13 @@ Four pieces, each with one job. Switch between the source files:
     ```
   </TabItem>
 
-  <TabItem label="service/AbacServiceImpl.php">
+  <TabItem label="Evaluator">
     The evaluator. Loads subject facts (cached per user), resource facts, and
     the policies (cached globally), then runs first-applicable matching. A
     missing attribute never matches — that is what makes the default-deny
     airtight.
 
-    ```php
+    ```php title="service/AbacServiceImpl.php"
     <?php
     declare(strict_types=1);
 
@@ -282,12 +282,12 @@ Four pieces, each with one job. Switch between the source files:
     ```
   </TabItem>
 
-  <TabItem label="service/PolicyService.php">
+  <TabItem label="Policy storage">
     Policy storage. Reads are cached globally — one entry per
     (resource type, action), shared by all users — and writes evict after the
     transaction commits, so a policy change reaches every node at once.
 
-    ```php
+    ```php title="service/PolicyService.php"
     <?php
     declare(strict_types=1);
 
@@ -378,12 +378,12 @@ Four pieces, each with one job. Switch between the source files:
     ```
   </TabItem>
 
-  <TabItem label="resolver/DbResourceResolver.php">
+  <TabItem label="Resource resolver">
     Turns a (type, id) pair into the fact map policies match on. One component
     with a `match` per resource type — add an arm per domain table. Unknown
     types and missing rows return `null`, which the evaluator denies.
 
-    ```php
+    ```php title="resolver/DbResourceResolver.php"
     <?php
     declare(strict_types=1);
 
@@ -466,13 +466,13 @@ so users log in once and both systems agree on who is calling. Switch between
 the three files:
 
 <Tabs>
-  <TabItem label="rest/OrderRefundController.php">
+  <TabItem label="Controller">
     The guarded endpoint — start here. The `{id}` path segment binds to `$id`
     (same `#[PathVariable]` mechanism as any handler), and the attribute names
     the resource type and action to evaluate. The resource id reaches the
     interceptor as the method's first argument.
 
-    ```php
+    ```php title="rest/OrderRefundController.php"
     <?php
     declare(strict_types=1);
 
@@ -499,11 +499,11 @@ the three files:
     ```
   </TabItem>
 
-  <TabItem label="aop/RequireAbac.php">
+  <TabItem label="Attribute">
     The attribute. Names the resource type and action, plus which method
     argument carries the resource id (first by default).
 
-    ```php
+    ```php title="aop/RequireAbac.php"
     <?php
     declare(strict_types=1);
 
@@ -555,12 +555,12 @@ the three files:
     ```
   </TabItem>
 
-  <TabItem label="aop/RequireAbacInterceptor.php">
+  <TabItem label="Interceptor">
     The advice. Resolves the user, the resource id, and the environment, then
     delegates the whole decision to `AbacService`. A non-numeric resource id
     or a missing request denies — never allows.
 
-    ```php
+    ```php title="aop/RequireAbacInterceptor.php"
     <?php
     declare(strict_types=1);
 

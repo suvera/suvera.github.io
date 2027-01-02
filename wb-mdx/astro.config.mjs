@@ -13,6 +13,10 @@ export default defineConfig({
 
     outDir: '../winter-boot',
 
+    // Starlight 0.43 stopped forcing this. Keep it so scoped component styles
+    // stay low-specificity and custom.css still overrides them.
+    scopedStyleStrategy: 'where',
+
     build: {
         // Keep styles in the shared, cached _astro/*.css file instead of
         // repeating ~8 KB of identical inline <style> on every page.
@@ -74,8 +78,10 @@ window.siteConsent = (function () {
       localStorage.setItem(KEY, JSON.stringify({ choice: choice, date: new Date().toISOString(), version: VERSION }));
     } catch (e) {}
   }
+  // Local previews (astro dev / astro preview) are never counted.
+  var local = /^(localhost|127\\.0\\.0\\.1|\\[::1\\])$/.test(location.hostname);
   function load() {
-    if (loaded) return;
+    if (loaded || local) return;
     loaded = true;
     gtag('consent', 'default', {
       ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied',
@@ -103,7 +109,7 @@ window.siteConsent = (function () {
             sidebar: [
                 {
                     label: 'Start Here',
-                    items: ['introduction', 'installation', 'quickstart', 'configuration'],
+                    items: ['introduction', 'installation', 'create-project', 'quickstart', 'configuration'],
                 },
                 { label: 'Core', items: [{ autogenerate: { directory: 'core' } }] },
                 { label: 'Web', items: [{ autogenerate: { directory: 'web' } }] },

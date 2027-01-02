@@ -43,13 +43,13 @@ Install the framework and modules packages as described in the [Installation](/w
 
 ## Source files
 
-Switch between the four source files. Each tab shows the exact file from the sample.
+Each tab is one part of the app. The file path is shown above the code, and the code is the exact file from the sample.
 
 <Tabs>
-  <TabItem label="SqsSampleApplication.php">
+  <TabItem label="App">
     The single entry point. It points Winter Boot at the `config` directory and at the sample namespace.
 
-    ```php
+    ```php title="src/SqsSampleApplication.php"
     <?php
 
     namespace dev\example;
@@ -72,10 +72,10 @@ Switch between the four source files. Each tab shows the exact file from the sam
     ```
   </TabItem>
 
-  <TabItem label="MessageFileWriterConsumer.php">
+  <TabItem label="Consumer">
     The worker. It extends `AbstractConsumer` and appends one line per message with timestamp, message ID, queue name, and body.
 
-    ```php
+    ```php title="src/consumer/MessageFileWriterConsumer.php"
     <?php
 
     namespace dev\example\consumer;
@@ -118,10 +118,10 @@ Switch between the four source files. Each tab shows the exact file from the sam
     `AbstractConsumer` gives you the `logInfo()` helper used on the last line. The worker process deletes each message from the queue after `consume()` returns successfully.
   </TabItem>
 
-  <TabItem label="bin/application.php">
+  <TabItem label="Launch script">
     The launch script. It loads the Composer autoloader and starts the application.
 
-    ```php
+    ```php title="bin/application.php"
     <?php
 
     use dev\example\SqsSampleApplication;
@@ -132,10 +132,10 @@ Switch between the four source files. Each tab shows the exact file from the sam
     ```
   </TabItem>
 
-  <TabItem label="composer.json">
+  <TabItem label="Composer">
     The sample declares framework dependencies with PSR-4 autoloading for its own namespace.
 
-    ```json
+    ```json title="composer.json"
     {
         "name": "suvera/winter-boot-sqs-sample",
         "require": {

@@ -13,3 +13,39 @@
   max-width: 65rem !important; 
   width: 100%; /* Force the text tracking to match small screens fluidly */
 }
+
+/* 4. Folder-style tabs: soft tab shapes standing on an accent line, with the
+   active one solid and joined to it. Uses theme colours only, so it follows
+   the light and dark themes. */
+starlight-tabs [role='tablist'] {
+  flex-wrap: wrap; /* show every tab instead of scrolling some out of sight */
+  gap: 0.25rem;
+  border-bottom: 2px solid var(--sl-color-text-accent);
+}
+starlight-tabs .tab > [role='tab'] {
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--sl-color-gray-5);
+  border-bottom: 0;
+  border-radius: 0.5rem 0.5rem 0 0;
+  background: var(--sl-color-gray-6);
+  box-shadow: none;
+  color: var(--sl-color-text-accent);
+  font-weight: 600;
+  cursor: pointer;
+}
+starlight-tabs .tab > [role='tab']:hover {
+  background: var(--sl-color-accent-low);
+  color: var(--sl-color-white);
+}
+starlight-tabs .tab > [role='tab'][aria-selected='true'] {
+  border-color: var(--sl-color-text-accent);
+  background: var(--sl-color-text-accent);
+  color: var(--sl-color-text-invert);
+  cursor: default;
+}
+/* Windows high contrast mode drops backgrounds, so mark the active tab there. */
+@media (forced-colors: active) {
+  starlight-tabs .tab > [role='tab'][aria-selected='true'] {
+    outline: 2px solid Highlight;
+  }
+}

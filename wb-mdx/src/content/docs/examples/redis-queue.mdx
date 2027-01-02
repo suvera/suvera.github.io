@@ -47,13 +47,13 @@ Install the framework and modules packages as described in the [Installation](/w
 
 ## Source files
 
-Switch between the source files. Each tab shows the exact file from the sample.
+Each tab is one part of the app. The file path is shown above the code, and the code is the exact file from the sample.
 
 <Tabs>
-  <TabItem label="RedisQueueSampleApplication.php">
+  <TabItem label="App">
     The single entry point. It points Winter Boot at the `config` directory and at the sample namespace.
 
-    ```php
+    ```php title="src/RedisQueueSampleApplication.php"
     <?php
 
     namespace dev\example;
@@ -76,10 +76,10 @@ Switch between the source files. Each tab shows the exact file from the sample.
     ```
   </TabItem>
 
-  <TabItem label="OrderEventsConsumer.php">
+  <TabItem label="Order consumer">
     The worker. It extends `AbstractConsumer` and appends one line per message with timestamp, stream, entry ID, delivery count, and payload. A `poison:` payload throws a non-transient exception, which routes the entry to the dead-letter stream.
 
-    ```php
+    ```php title="src/consumer/OrderEventsConsumer.php"
     <?php
 
     namespace dev\example\consumer;
@@ -126,10 +126,10 @@ Switch between the source files. Each tab shows the exact file from the sample.
     `AbstractConsumer` gives you the `logInfo()` helper used on the last line. The worker process `XACK`s each entry only after `consume()` returns successfully — unlike the SQS worker, which deletes messages even when consumption fails.
   </TabItem>
 
-  <TabItem label="RetryDemoConsumer.php">
+  <TabItem label="Retry consumer">
     A second worker that demonstrates redelivery. It fails the first delivery of `fail-once:<token>` payloads with a transient error; the redelivered copy is processed normally.
 
-    ```php
+    ```php title="src/consumer/RetryDemoConsumer.php"
     <?php
 
     namespace dev\example\consumer;
@@ -164,10 +164,10 @@ Switch between the source files. Each tab shows the exact file from the sample.
     `RuntimeException` is listed in that consumer's `transientExceptions`, so the failure is retried in-worker and then left pending for `XCLAIM` redelivery instead of going to the dead letter.
   </TabItem>
 
-  <TabItem label="RedisQueueDemoController.php">
+  <TabItem label="Controller">
     A small REST controller for producing messages and inspecting streams. It uses the autowired `RedisQueueServiceImpl` for sends and `PhpRedisTemplate` for pending-list and dead-letter inspection.
 
-    ```php
+    ```php title="src/controller/RedisQueueDemoController.php"
     #[RestController]
     class RedisQueueDemoController {
 
@@ -205,10 +205,10 @@ Switch between the source files. Each tab shows the exact file from the sample.
     ```
   </TabItem>
 
-  <TabItem label="composer.json">
+  <TabItem label="Composer">
     The sample declares framework dependencies with PSR-4 autoloading for its own namespace.
 
-    ```json
+    ```json title="composer.json"
     {
         "name": "suvera/winter-boot-redis-queue-sample",
         "require": {

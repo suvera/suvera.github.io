@@ -37,13 +37,13 @@ Install the framework and modules packages as described in the [Installation](/w
 
 ## Source files
 
-Switch between the source files. Each tab shows the exact file from the sample.
+Each tab is one part of the app. The file path is shown above the code, and the code is the exact file from the sample.
 
 <Tabs>
-  <TabItem label="OpenSearchSampleApplication.php">
+  <TabItem label="App">
     The single entry point. It points Winter Boot at the `config` directory and at the sample namespace.
 
-    ```php
+    ```php title="src/OpenSearchSampleApplication.php"
     <?php
 
     namespace dev\example;
@@ -66,10 +66,10 @@ Switch between the source files. Each tab shows the exact file from the sample.
     ```
   </TabItem>
 
-  <TabItem label="OpenSearchDemoController.php">
+  <TabItem label="Controller">
     The controller. It autowires `OpenSearchTemplate` and exposes one endpoint per operation — ping, create/delete index, index/get/update/delete document, search, count, bulk — plus a `demo` endpoint that runs them all in sequence.
 
-    ```php
+    ```php title="src/controller/OpenSearchDemoController.php"
     <?php
 
     namespace dev\example\controller;
@@ -488,10 +488,10 @@ Switch between the source files. Each tab shows the exact file from the sample.
     ```
   </TabItem>
 
-  <TabItem label="bin/application.php">
+  <TabItem label="Launch script">
     The launch script. It loads the Composer autoloader and starts the application.
 
-    ```php
+    ```php title="bin/application.php"
     #!/usr/bin/env php
     <?php
 
@@ -503,10 +503,10 @@ Switch between the source files. Each tab shows the exact file from the sample.
     ```
   </TabItem>
 
-  <TabItem label="composer.json">
+  <TabItem label="Composer">
     The sample declares framework dependencies with PSR-4 autoloading for its own namespace.
 
-    ```json
+    ```json title="composer.json"
     {
         "name": "suvera/winter-boot-opensearch-sample",
         "require": {

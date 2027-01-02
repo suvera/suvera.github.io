@@ -1,0 +1,101 @@
+---
+title: "Create a Winter Boot Project"
+sidebar:
+  label: "Create a Project"
+description: "Generate a ready-to-run Winter Boot project: choose a namespace, a database and features and download a ZIP, or give a prompt to your AI coding assistant."
+---
+
+import { Aside, Code, LinkCard, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import ProjectStarter from '../../components/ProjectStarter.astro';
+import { aiPrompt } from '../../starter/generate.mjs';
+
+Starting a new service means making the same few files every time: a settings file, a start file, a first page that says hello. This page makes them for you. Say what your project is called and what it needs, and you get a folder that already works. You can fill in a short form, or let an AI coding assistant ask you the questions.
+
+To run the project you need [Docker](https://docs.docker.com/get-started/get-docker/). PHP, the database and every other server your project needs run inside it, so there is nothing else to install.
+
+Two ways to create it, same kind of project at the end. **Pick one. You only need one.**
+
+<Tabs>
+  <TabItem label="Option 1: Fill in the form">
+
+The project is put together in your browser. Nothing you type is sent anywhere.
+
+<ProjectStarter />
+
+Unzip the download, then follow [Run your project](#run-your-project) below.
+
+  </TabItem>
+  <TabItem label="Option 2: Use an AI assistant">
+
+Copy this prompt into an AI coding assistant that can create files, such as Claude Code, Cursor or Copilot, in the folder where you keep your projects. It asks you for the name, namespace and features, then builds the project and tests it. If the assistant cannot run Docker, follow [Run your project](#run-your-project) below.
+
+The prompt contains the same files as the form's download, so the assistant starts from working code.
+
+<div class="ai-prompt">
+  <Code code={aiPrompt()} lang="md" title="Prompt: copy everything" wrap />
+</div>
+
+  </TabItem>
+</Tabs>
+
+## Run your project
+
+<Steps>
+
+1. Start the project from inside its folder. If you chose another name, use it instead of `hello-winter`. The first start takes a few minutes, because Docker downloads PHP and the libraries.
+
+   ```bash
+   cd hello-winter
+   docker compose up --build
+   ```
+
+2. Say hello from another terminal:
+
+   ```bash
+   curl "http://127.0.0.1:8080/api/greet?name=Alice"
+   ```
+
+   ```json
+   {"message":"Hello, Alice!"}
+   ```
+
+3. Open `README.md` in the project. It lists a command to try for each feature you picked.
+
+</Steps>
+
+After you change the code, run `docker compose up --build` again.
+
+## What each choice adds
+
+| Choice | What you get | Learn more |
+| --- | --- | --- |
+| PostgreSQL or MySQL | A notes API with validation and transactions, a first SQL migration, `#[EnableTransactionManagement]`, and a database in `compose.yaml` | [Database](/winter-boot/data/database/), [Migrations](/winter-boot/data/migrations/) |
+| Scheduled job | `#[EnableScheduling]` and a job that writes a log line every minute | [Scheduling](/winter-boot/async/scheduling/) |
+| Caching | `#[EnableCaching]` and a slow report that is kept in memory for a minute | [Caching](/winter-boot/ops/caching/) |
+| Async methods | `#[EnableAsync]` and a pretend welcome email that is sent after the response | [Async Tasks](/winter-boot/async/async-tasks/) |
+| OpenAPI | A description of your API at `/openapi.json` | [OpenAPI](/winter-boot/web/openapi/) |
+| Health and metrics | `/actuator/health` and `/actuator/prometheus` | [Actuator](/winter-boot/ops/actuator/) |
+| MCP tool | The greeting as a tool for AI agents at `/mcp` | [MCP Tools](/winter-boot/web/mcp-tools/) |
+| Doctrine ORM | The notes API with an entity class instead of SQL. Needs a database. | [Doctrine](/winter-boot/modules/doctrine/) |
+| Redis | A visit counter and a Redis server | [Redis](/winter-boot/modules/data-redis/) |
+| Kafka | An endpoint that publishes events, a worker that reads them, and a Kafka server | [Kafka](/winter-boot/modules/kafka/) |
+| Amazon SQS | An endpoint that sends messages, a worker that reads them, and ElasticMQ as a local stand-in for SQS | [SQS](/winter-boot/modules/sqs/) |
+| Amazon S3 storage | Endpoints that save and list files, and MinIO as a local stand-in for S3 | [S3](/winter-boot/modules/s3/) |
+| OpenSearch | Endpoints that add and find articles, and an OpenSearch server | [OpenSearch](/winter-boot/modules/opensearch/) |
+| Background tasks (DTCE) | A word-count task that runs in separate worker processes | [DTCE](/winter-boot/modules/dtce/) |
+
+Winter Boot ignores attributes such as `#[Cacheable]`, `#[Scheduled]` and `#[Transactional]` until `Application.php` has the matching `#[Enable...]` line. The project adds the right ones for what you pick.
+
+The last seven come from the optional libraries [winter-modules](https://github.com/suvera/winter-modules) and [winter-doctrine](https://github.com/suvera/winter-doctrine). Each server runs in Docker, so a project with many of them needs more memory and a longer first start.
+
+<Aside type="caution">
+  The project is a starting point for local development. Its endpoints have no login and its database password is a placeholder. Before you put it online, set real secrets and add [Winter Security](/winter-boot/modules/security/).
+</Aside>
+
+## What's next?
+
+<LinkCard title="Quickstart" href="/winter-boot/quickstart/" description="Build the same kind of service by hand, and learn what each file does." />
+
+<style>{`
+  .ai-prompt pre { max-height: 28rem; overflow-y: auto; }
+`}</style>

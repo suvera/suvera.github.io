@@ -144,10 +144,10 @@ and lets you swap a fake in tests without touching callers. Switch between the
 four source files:
 
 <Tabs>
-  <TabItem label="service/RbacService.php">
+  <TabItem label="Contract">
     The contract. Every permission question in the app goes through this interface.
 
-    ```php
+    ```php title="service/RbacService.php"
     <?php
     declare(strict_types=1);
 
@@ -171,11 +171,11 @@ four source files:
     ```
   </TabItem>
 
-  <TabItem label="service/RbacServiceImpl.php">
+  <TabItem label="Implementation">
     The implementation. `getUserPermissions()` is the single cached reader;
     the writes evict it transactionally.
 
-    ```php
+    ```php title="service/RbacServiceImpl.php"
     <?php
     declare(strict_types=1);
 
@@ -261,10 +261,10 @@ four source files:
     ```
   </TabItem>
 
-  <TabItem label="service/PasswordHasher.php">
+  <TabItem label="Password hasher">
     Hashing policy in exactly one place, so upgrades touch one file.
 
-    ```php
+    ```php title="service/PasswordHasher.php"
     <?php
     declare(strict_types=1);
 
@@ -288,12 +288,12 @@ four source files:
     ```
   </TabItem>
 
-  <TabItem label="service/AuthService.php">
+  <TabItem label="Auth service">
     Verifies credentials and owns the session. Note `queryForMap` throws
     `EmptyResultDataAccessException` when no row matches — that becomes the
     same `null` as a wrong password, so callers cannot enumerate accounts.
 
-    ```php
+    ```php title="service/AuthService.php"
     <?php
     declare(strict_types=1);
 
@@ -391,7 +391,8 @@ Why this shape:
   resolve to "no permission" — the code never needs an explicit deny branch.
 
 <Aside type="note">
-  The session store (`\SessionHandlerInterface` bean) defaults to files. For
+  The session store (`\SessionHandlerInterface` bean) defaults to files,
+  which needs Winter Boot 2.4.6 or later. For
   multi-node deployments declare one store bean backed by the database
   (`PdbcSessionStore`) or Redis (`RedisSessionStore`) — see
   [Sessions](/winter-boot/core/request-sessions). Sessions carry *identity*
@@ -417,12 +418,12 @@ short-circuits with `401` (not logged in) or `403` (logged in, not allowed).
 Switch between the interceptor and its registration:
 
 <Tabs>
-  <TabItem label="interceptor/RbacInterceptor.php">
+  <TabItem label="Interceptor">
     The gate. Takes its collaborators as plain constructor arguments — it is
     created with `new` in the configurer, so `#[Autowired]` would not be
     injected here.
 
-    ```php
+    ```php title="interceptor/RbacInterceptor.php"
     <?php
     declare(strict_types=1);
 
@@ -478,11 +479,11 @@ Switch between the interceptor and its registration:
     ```
   </TabItem>
 
-  <TabItem label="config/WebConfig.php">
+  <TabItem label="Web config">
     The registration. The configurer is itself a bean, so its dependencies are
     injected and handed to the interceptor's constructor.
 
-    ```php
+    ```php title="config/WebConfig.php"
     <?php
     declare(strict_types=1);
 
@@ -531,12 +532,12 @@ class plus a `WinterAspect` interceptor that calls `stopExecution()` with a
 `403` instead of letting the method run. Switch between the three files:
 
 <Tabs>
-  <TabItem label="rest/OrderController.php">
+  <TabItem label="Controller">
     The guarded endpoint — start here to see what the guard protects. AOP
     attributes belong on endpoint methods, not on controller helpers — helpers
     run as ordinary calls and never trigger advice.
 
-    ```php
+    ```php title="rest/OrderController.php"
     <?php
     declare(strict_types=1);
 
@@ -561,11 +562,11 @@ class plus a `WinterAspect` interceptor that calls `stopExecution()` with a
     ```
   </TabItem>
 
-  <TabItem label="aop/RequirePermission.php">
+  <TabItem label="Attribute">
     The attribute. Declares the required permission, hands out one shared
     interceptor, and validates at boot that it sits on a suitable method.
 
-    ```php
+    ```php title="aop/RequirePermission.php"
     <?php
     declare(strict_types=1);
 
@@ -615,13 +616,13 @@ class plus a `WinterAspect` interceptor that calls `stopExecution()` with a
     ```
   </TabItem>
 
-  <TabItem label="aop/RequirePermissionInterceptor.php">
+  <TabItem label="Interceptor">
     The advice. `begin()` runs before the endpoint body: unknown sessions get
     `401`, missing grants get `403` via `stopExecution()`, so the body never
     runs. Services come from the application context because the interceptor
     is shared, not a bean.
 
-    ```php
+    ```php title="aop/RequirePermissionInterceptor.php"
     <?php
     declare(strict_types=1);
 
@@ -717,12 +718,12 @@ single request. The `#[Cacheable]` on `getUserPermissions()` (added in section
 shared across nodes. Switch between the two files:
 
 <Tabs>
-  <TabItem label="RbacApplication.php">
+  <TabItem label="App">
     Enable caching on the application class. `#[EnableCaching]` must sit on
     the same class as `#[WinterBootApplication]` — anywhere else throws a
     `TypeError` at startup.
 
-    ```php
+    ```php title="RbacApplication.php"
     use dev\winterframework\stereotype\cache\EnableCaching;
     use dev\winterframework\stereotype\WinterBootApplication;
 
@@ -733,14 +734,14 @@ shared across nodes. Switch between the two files:
     ```
   </TabItem>
 
-  <TabItem label="config/CacheConfig.php">
+  <TabItem label="Cache config">
     Register a Redis-backed `CacheManager`. The default in-memory cache works
     on one node; every other node would keep its own copy of each user's
     grants. `RedisCache` (from the [Redis module](/winter-boot/modules/data-redis))
     gives all nodes one shared copy, so the `CacheEvict` on `assignRole()` /
     `revokeRole()` invalidates everyone at once.
 
-    ```php
+    ```php title="config/CacheConfig.php"
     <?php
     declare(strict_types=1);
 

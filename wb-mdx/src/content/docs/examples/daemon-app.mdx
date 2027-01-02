@@ -38,13 +38,13 @@ Install the framework package as described in the [Installation](/winter-boot/in
 
 ## Source files
 
-Switch between the source files. Each tab shows the exact file from the sample.
+Each tab is one part of the app. The file path is shown above the code, and the code is the exact file from the sample.
 
 <Tabs>
-  <TabItem label="DaemonSampleApplication.php">
+  <TabItem label="App">
     The single entry point. It points Winter Boot at the `config` directory and at the sample namespace.
 
-    ```php
+    ```php title="src/DaemonSampleApplication.php"
     <?php
 
     namespace dev\example;
@@ -67,10 +67,10 @@ Switch between the source files. Each tab shows the exact file from the sample.
     ```
   </TabItem>
 
-  <TabItem label="InboxWatcherDaemon.php">
+  <TabItem label="Daemon">
     The daemon. Every 5 seconds it scans `/tmp/inbox` for `.txt` files, logs each file's line count, and moves processed files to `/tmp/processed`. The loop never exits — the process lives as long as `run()` runs, and the framework restarts it on failure.
 
-    ```php
+    ```php title="src/daemon/InboxWatcherDaemon.php"
     <?php
 
     namespace dev\example\daemon;
@@ -130,10 +130,10 @@ Switch between the source files. Each tab shows the exact file from the sample.
     Three members are mandatory: `getProcessType()` returns the process role, `getProcessId()` returns a unique id used by the supervisor, and `run()` holds the main loop. Always sleep with `\Co::sleep()` instead of `sleep()` so you never block the Swoole event loop.
   </TabItem>
 
-  <TabItem label="bin/application.php">
+  <TabItem label="Launch script">
     The launch script. It loads the Composer autoloader and starts the application.
 
-    ```php
+    ```php title="bin/application.php"
     <?php
 
     use dev\example\DaemonSampleApplication;
@@ -144,10 +144,10 @@ Switch between the source files. Each tab shows the exact file from the sample.
     ```
   </TabItem>
 
-  <TabItem label="composer.json">
+  <TabItem label="Composer">
     The sample declares the framework dependency with PSR-4 autoloading for its own namespace.
 
-    ```json
+    ```json title="composer.json"
     {
         "name": "suvera/winter-boot-daemon-sample",
         "require": {

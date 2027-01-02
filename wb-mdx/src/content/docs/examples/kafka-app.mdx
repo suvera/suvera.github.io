@@ -44,13 +44,13 @@ Install the framework and modules packages as described in the [Installation](/w
 
 ## Source files
 
-Switch between the four source files. Each tab shows the exact file from the sample.
+Each tab is one part of the app. The file path is shown above the code, and the code is the exact file from the sample.
 
 <Tabs>
-  <TabItem label="KafkaSampleApplication.php">
+  <TabItem label="App">
     The single entry point. It points Winter Boot at the `config` directory and at the sample namespace.
 
-    ```php
+    ```php title="src/KafkaSampleApplication.php"
     <?php
 
     namespace dev\example;
@@ -73,10 +73,10 @@ Switch between the four source files. Each tab shows the exact file from the sam
     ```
   </TabItem>
 
-  <TabItem label="MessageFileWriterConsumer.php">
+  <TabItem label="Consumer">
     The worker. It extends `AbstractConsumer` and appends one line per message with timestamp, topic, group, partition, offset, and value.
 
-    ```php
+    ```php title="src/consumer/MessageFileWriterConsumer.php"
     <?php
 
     namespace dev\example\consumer;
@@ -117,10 +117,10 @@ Switch between the four source files. Each tab shows the exact file from the sam
     `AbstractConsumer` gives you the `logInfo()` helper used on the last line. The worker commits each message offset after `consume()` returns successfully.
   </TabItem>
 
-  <TabItem label="bin/application.php">
+  <TabItem label="Launch script">
     The launch script. It loads the Composer autoloader and starts the application.
 
-    ```php
+    ```php title="bin/application.php"
     <?php
 
     use dev\example\KafkaSampleApplication;
@@ -131,10 +131,10 @@ Switch between the four source files. Each tab shows the exact file from the sam
     ```
   </TabItem>
 
-  <TabItem label="composer.json">
+  <TabItem label="Composer">
     The sample declares framework dependencies with PSR-4 autoloading for its own namespace. The `rdkafka` extension comes from PECL, not Composer.
 
-    ```json
+    ```json title="composer.json"
     {
         "name": "suvera/winter-boot-kafka-sample",
         "require": {

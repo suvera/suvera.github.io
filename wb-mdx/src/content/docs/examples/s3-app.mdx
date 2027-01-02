@@ -48,13 +48,13 @@ Install the framework and modules packages as described in the [Installation](/w
 
 ## Source files
 
-Switch between the source files. Each tab shows the exact file from the sample.
+Each tab is one part of the app. The file path is shown above the code, and the code is the exact file from the sample.
 
 <Tabs>
-  <TabItem label="S3SampleApplication.php">
+  <TabItem label="App">
     The single entry point. It points Winter Boot at the `config` directory and at the sample namespace.
 
-    ```php
+    ```php title="src/S3SampleApplication.php"
     <?php
 
     namespace dev\example;
@@ -77,10 +77,10 @@ Switch between the source files. Each tab shows the exact file from the sample.
     ```
   </TabItem>
 
-  <TabItem label="S3DemoController.php">
+  <TabItem label="Controller">
     The controller. It autowires `S3Template` and exposes one endpoint per S3 operation, plus a `demo` endpoint that runs them all in sequence.
 
-    ```php
+    ```php title="src/controller/S3DemoController.php"
     <?php
 
     namespace dev\example\controller;
@@ -387,10 +387,10 @@ Switch between the source files. Each tab shows the exact file from the sample.
     ```
   </TabItem>
 
-  <TabItem label="bin/application.php">
+  <TabItem label="Launch script">
     The launch script. It loads the Composer autoloader and starts the application.
 
-    ```php
+    ```php title="bin/application.php"
     #!/usr/bin/env php
     <?php
 
@@ -402,10 +402,10 @@ Switch between the source files. Each tab shows the exact file from the sample.
     ```
   </TabItem>
 
-  <TabItem label="composer.json">
+  <TabItem label="Composer">
     The sample declares framework dependencies with PSR-4 autoloading for its own namespace.
 
-    ```json
+    ```json title="composer.json"
     {
         "name": "suvera/winter-boot-s3-sample",
         "require": {

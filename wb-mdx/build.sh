@@ -16,6 +16,7 @@ for arg in "$@"; do
 done
 
 npm run build
+node scripts/sitemap.mjs
 
 if [ "$PRETTY" = "1" ]; then
     npx --yes prettier --write "../winter-boot/**/*.html"

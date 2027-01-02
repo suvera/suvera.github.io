@@ -51,13 +51,13 @@ Install the framework and Doctrine packages as described in the [Installation](/
 
 ## Source files
 
-Switch between the source files. Each tab shows the exact file from the sample.
+Each tab is one part of the app. The file path is shown above the code, and the code is the exact file from the sample.
 
 <Tabs>
-  <TabItem label="DoctrineSampleApplication.php">
+  <TabItem label="App">
     The single entry point. `#[EnableTransactionManagement]` activates the transaction infrastructure used by the service.
 
-    ```php
+    ```php title="src/DoctrineSampleApplication.php"
     <?php
 
     namespace dev\example;
@@ -82,10 +82,10 @@ Switch between the source files. Each tab shows the exact file from the sample.
     ```
   </TabItem>
 
-  <TabItem label="model/User.php">
+  <TabItem label="Entity">
     The entity. Attributes map the class to the `doctrine_users` table with an auto-generated id. The `bombok\Data` trait generates the getters and setters from the property declarations, so no accessor boilerplate is needed — the `@method` annotations keep IDEs and static analysis aware of them.
 
-    ```php
+    ```php title="src/model/User.php"
     <?php
 
     namespace dev\example\model;
@@ -134,10 +134,10 @@ Switch between the source files. Each tab shows the exact file from the sample.
     Setters validate argument types against the property declarations. See [Utilities](/winter-boot/building/utilities) for the full `Data` trait reference.
   </TabItem>
 
-  <TabItem label="service/UserService.php">
+  <TabItem label="Service">
     The service. Each write opens a transaction on `EmTransactionManager`, commits on success, and rolls back on any failure. Reads use the `EntityManager` directly.
 
-    ```php
+    ```php title="src/service/UserService.php"
     <?php
 
     namespace dev\example\service;
@@ -205,10 +205,10 @@ Switch between the source files. Each tab shows the exact file from the sample.
     ```
   </TabItem>
 
-  <TabItem label="controller/UserController.php">
+  <TabItem label="Controller">
     The controller. It rejects duplicate emails on create and returns 404-style payloads for missing users.
 
-    ```php
+    ```php title="src/controller/UserController.php"
     <?php
 
     namespace dev\example\controller;
@@ -288,10 +288,10 @@ Switch between the source files. Each tab shows the exact file from the sample.
     ```
   </TabItem>
 
-  <TabItem label="bin/application.php">
+  <TabItem label="Launch script">
     The launch script. It loads the Composer autoloader and starts the application.
 
-    ```php
+    ```php title="bin/application.php"
     <?php
 
     use dev\example\DoctrineSampleApplication;
@@ -302,10 +302,10 @@ Switch between the source files. Each tab shows the exact file from the sample.
     ```
   </TabItem>
 
-  <TabItem label="composer.json">
+  <TabItem label="Composer">
     The sample declares framework dependencies with PSR-4 autoloading for its own namespace.
 
-    ```json
+    ```json title="composer.json"
     {
         "name": "suvera/winter-boot-doctrine-sample",
         "require": {

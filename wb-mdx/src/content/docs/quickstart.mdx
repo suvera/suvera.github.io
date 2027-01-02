@@ -16,7 +16,9 @@ This guide walks you through building a minimal but complete Winter Boot microse
    Set up PHP, the required extensions, and Composer by following the [Installation](/winter-boot/installation) guide. Then create your project and add the framework:
 
    ```bash
-   mkdir my-service && cd my-service
+   mkdir hello-winter && cd hello-winter
+   composer init --no-interaction --name=app/hello-winter --stability=dev
+   composer config prefer-stable true
    composer require suvera/winter-boot
    ```
 
@@ -26,7 +28,7 @@ This guide walks you through building a minimal but complete Winter Boot microse
    Winter Boot expects a `config/` directory for `application.yml` and a `src/` directory for your PHP classes. A minimal layout looks like this:
 
    ```text
-   my-service/
+   hello-winter/
    ├── composer.json
    ├── config/
    │   └── application.yml
@@ -43,12 +45,14 @@ This guide walks you through building a minimal but complete Winter Boot microse
 
    ```json title="composer.json"
    {
+       "minimum-stability": "dev",
+       "prefer-stable": true,
        "require": {
-           "suvera/winter-boot": "*"
+           "suvera/winter-boot": "^2.4"
        },
        "autoload": {
            "psr-4": {
-               "com\\example\\myapp\\": "src/"
+               "acme\\hello\\": "src/"
            }
        }
    }
@@ -87,7 +91,7 @@ This guide walks you through building a minimal but complete Winter Boot microse
 
    declare(strict_types=1);
 
-   namespace com\example\myapp;
+   namespace acme\hello;
 
    use dev\winterframework\stereotype\Service;
 
@@ -111,7 +115,7 @@ This guide walks you through building a minimal but complete Winter Boot microse
 
    declare(strict_types=1);
 
-   namespace com\example\myapp;
+   namespace acme\hello;
 
    use dev\winterframework\stereotype\Autowired;
    use dev\winterframework\stereotype\RestController;
@@ -157,7 +161,7 @@ This guide walks you through building a minimal but complete Winter Boot microse
    #[WinterBootApplication(
        configDirectory: [__DIR__ . '/config'],
        scanNamespaces: [
-           ['com\\example\\myapp', __DIR__ . '/src']
+           ['acme\\hello', __DIR__ . '/src']
        ]
    )]
    class Application

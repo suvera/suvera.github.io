@@ -5,16 +5,214 @@ sidebar:
 description: "Install Winter Boot with the prebuilt Docker image (recommended) or manually with PHP 8.5, Swoole, the winter_boot extension, and Composer."
 ---
 
-import { Aside, LinkCard, Steps } from '@astrojs/starlight/components';
+import { LinkCard, Steps, TabItem, Tabs } from '@astrojs/starlight/components';
 
-Set up your machine for Winter Boot development. Pick one path — you only need one:
+Ordinary PHP has a strange life. A request arrives, it wakes up, does the job, and forgets everything. Next request: same again, from zero.
 
-- **Option A — Docker (recommended).** PHP, Swoole, the `winter_boot` native extension, and the commonly needed extensions come pre-installed in the Winter Boot base image. No PECL, no `php.ini` editing, no manual extension builds.
-- **Option B — Manual install.** Install PHP yourself, require the packages with Composer, and build the extensions.
+**What if it never had to forget?**
 
-## Option A — Docker (recommended)
+Put a counter in a Winter Boot controller and call it six times. It answers 1, 2, 3, 4, 5, 6. No database, no Redis, no session. The application simply stayed awake. Your PHP is about to get two powers:
 
-The [`suvera/winter-boot`](https://hub.docker.com/r/suvera/winter-boot) image is built on `php:8.5-cli-alpine` and already contains `swoole`, `winter_boot`, `redis`, `rdkafka`, `pcntl`, `curl`, `zip`, `pdo_pgsql`, `pgsql`, and the `psql` client. For MySQL use [`suvera/winter-boot-mysql`](https://hub.docker.com/r/suvera/winter-boot-mysql) instead: the same image with `pdo_mysql`, `mysqli`, and the `mysql` client in place of the PostgreSQL extensions and client. Running with `server.swoole.hook_flags: SWOOLE_HOOK_ALL`? Use the `-hookall` image of your database instead (`suvera/winter-boot-hookall` or `suvera/winter-boot-mysql-hookall`, see [Docker Deployment](/winter-boot/advanced/build-deploy#docker-deployment)). None of the images include Composer, so install your dependencies in a separate build stage using the official `composer` image:
+| Power | Comes from | What changes |
+| --- | --- | --- |
+| **It stays awake** | `swoole` | PHP becomes its own HTTP server, and can run background and scheduled work |
+| **It sees every call coming** | `winter_boot` | One attribute on a method can cache it, wrap it in a transaction, or send it to the background |
+
+## See it before you install it
+
+Got Docker? Don't set anything up yet. Just ask the image what it can do:
+
+```bash
+docker run --rm suvera/winter-boot:latest php --ri winter_boot
+```
+
+```text title="It answers" {1}
+winter_boot support => enabled
+native AOP => zend_execute_ex interception; register via winter_boot_advise()
+```
+
+That was PHP with both powers, already running on your machine. Nothing to compile, no `php.ini` to edit.
+
+## Choose your way in
+
+Two ways to install, same powers at the end. **Pick one. You only need one.**
+
+<Tabs syncKey="install-path">
+<TabItem label="Option 1: Docker (recommended)">
+
+**The suit is ready. Step in.** You need Docker and nothing else, not even PHP.
+
+<Steps>
+
+1. **Pick your image**
+
+   | Your database | Image |
+   | --- | --- |
+   | PostgreSQL, or none yet | `suvera/winter-boot` |
+   | MySQL | `suvera/winter-boot-mysql` |
+
+   Not sure? Take the first one. Changing later means changing one word.
+
+2. **Write your first service**
+
+   The [Quickstart](/winter-boot/quickstart) gives you the files. Create them, skip its `composer` and `php` commands, and come back here to launch. In `application.yml`, set `server.address: 0.0.0.0`.
+
+3. **Launch it**
+
+   From your project folder, fetch the dependencies once, then start:
+
+   ```bash
+   docker run --rm -v "$(pwd)":/app -w /app composer:2 composer install --ignore-platform-reqs
+   docker run --rm -it -v "$(pwd)":/app -w /app -p 8080:8080 suvera/winter-boot:latest php Application.php
+   ```
+
+   Look for `Http server started on 0.0.0.0:8080`. That's the moment it wakes up, and it stays up until you press <kbd>Ctrl</kbd>+<kbd>C</kbd>.
+
+   Your files stay on your machine, so edit them as usual. Because the application never forgets, it also won't notice your edits: restart it to see them.
+
+</Steps>
+
+</TabItem>
+<TabItem label="Option 2: My own PHP">
+
+**Build the suit yourself.** It takes longer, but you'll know every bolt.
+
+<Steps>
+
+1. **Check your starting point**
+
+   You need PHP 8.5 or later with its development tools, plus Composer:
+
+   ```bash
+   php -v
+   phpize --version
+   composer --version
+   ```
+
+   `phpize` missing? Install your system's PHP development package.
+
+2. **First power: stay awake**
+
+   ```bash
+   pecl install swoole
+   ```
+
+3. **Bring in the framework**
+
+   In a new folder:
+
+   ```bash
+   composer init --no-interaction --name=app/hello-winter --stability=dev
+   composer config prefer-stable true
+   composer require suvera/winter-boot
+   ```
+
+   The first two lines matter. Winter Boot uses one package that has no stable release, and Composer refuses it by default. `prefer-stable` keeps everything else on stable versions.
+
+4. **Second power: see every call**
+
+   The source is already on your disk. It came with the package you just installed:
+
+   ```bash
+   cd vendor/suvera/winter-boot/php-ext/
+   phpize
+   ./configure --enable-winter_boot
+   make
+   sudo make install
+   ```
+
+5. **Switch both on**
+
+   ```ini title="php.ini"
+   extension=swoole.so
+   extension=winter_boot.so
+   ```
+
+   Can't find the file? `php --ini` tells you where it is.
+
+6. **The moment of truth**
+
+   ```bash
+   php --ri swoole
+   php --ri winter_boot
+   ```
+
+   Two answers and no errors? Your PHP has its powers.
+
+</Steps>
+
+</TabItem>
+</Tabs>
+
+<LinkCard title="Now use them: Quickstart" href="/winter-boot/quickstart" description="Write a service and a REST controller, and watch your own endpoint answer." />
+
+## When something fights back
+
+| What you see | What to do |
+| --- | --- |
+| The container runs, but your browser can't connect | Set `server.address: 0.0.0.0` in `application.yml`. With `127.0.0.1` the server only listens inside its own container. |
+| Composer says a package "does not match your minimum-stability" | Add `"minimum-stability": "dev"` and `"prefer-stable": true` to `composer.json`. |
+| The application refuses to start without `winter_boot` | The extension is required since Winter Boot 2.1.0. Check that `php --ri winter_boot` answers, and that you edited the right `php.ini`. |
+| `composer require suvera/winter-modules` fails | It needs the `redis`, `swoole` and `pcntl` extensions, even if you use only one of its modules. |
+
+## The gadget room
+
+You don't need anything here to get started. Open a drawer when you need what's inside.
+
+<details>
+<summary>**More libraries**: Kafka, S3, Redis, Doctrine, service discovery</summary>
+
+Always name `suvera/winter-boot` too. The libraries do not pull it in for you:
+
+```bash
+composer require suvera/winter-boot suvera/winter-modules
+```
+
+| Package | What it gives you |
+| --- | --- |
+| `suvera/winter-boot` | Framework core: DI, AOP, REST, PDBC, transactions, migrations, async, scheduling, actuator, telemetry. Always install this. |
+| `suvera/winter-modules` | Integration modules: Kafka, SQS, S3, OpenSearch, Redis, Memcache, DTCE |
+| `suvera/winter-doctrine` | Doctrine ORM and DBAL plus multi-tenant datasources |
+| `suvera/winter-eureka` | Service discovery via Consul or Netflix Eureka |
+| `suvera/winter-memdb` | Embedded in-memory servers (Redis, Ignite, Memcached, Hazelcast) managed by the app (*experimental*) |
+
+</details>
+
+<details>
+<summary>**More PHP extensions**: only for what you use</summary>
+
+Extensions you never use only add build time and attack surface.
+
+| You need | Extension | Install |
+| --- | --- | --- |
+| Redis module, DTCE with Redis backend | `redis` (phpredis) | `pecl install redis` |
+| Kafka module, DTCE with Kafka backend | `rdkafka` (needs the `librdkafka-dev` system library) | `pecl install rdkafka` |
+| Memcache module, Memdb Hazelcast client | `memcached` or `memcache` | `pecl install memcached` |
+| OpenTelemetry tracing | `opentelemetry` | `pecl install opentelemetry` |
+| A relational database | one of `pdo_sqlite`, `pdo_mysql`, `pdo_pgsql`, `pdo_sqlsrv`, `pdo_oci` | via your OS PHP packages |
+| Image processing (how-to guide) | `imagick` | `pecl install imagick` |
+
+[Extension Limits](/winter-boot/ops/extension-limits/) explains what happens when one is missing. [Native Extension](/winter-boot/advanced/native-extension/) explains how `winter_boot` works.
+
+</details>
+
+<details>
+<summary>**Inside the Docker images**: what's packed, and the `-hookall` versions</summary>
+
+[`suvera/winter-boot`](https://hub.docker.com/r/suvera/winter-boot) is built on `php:8.5-cli-alpine` and contains `swoole`, `winter_boot`, `redis`, `rdkafka`, `pcntl`, `curl`, `zip`, `pdo_pgsql`, `pgsql`, and the `psql` client.
+
+[`suvera/winter-boot-mysql`](https://hub.docker.com/r/suvera/winter-boot-mysql) is the same image with `pdo_mysql`, `mysqli`, and the `mysql` client in place of the PostgreSQL extensions and client.
+
+Running with `server.swoole.hook_flags: SWOOLE_HOOK_ALL`? Use `suvera/winter-boot-hookall` or `suvera/winter-boot-mysql-hookall` instead. See [Docker Deployment](/winter-boot/advanced/build-deploy#docker-deployment).
+
+None of the images include Composer. That's why the commands on this page use the official `composer` image.
+
+</details>
+
+<details>
+<summary>**Ship it**: a Dockerfile for your own image</summary>
+
+Run `composer install` once first, so that `composer.lock` exists. Stage 1 collects the dependencies, and stage 2 is the image you ship:
 
 ```dockerfile title="Dockerfile"
 # Stage 1: install Composer dependencies
@@ -40,117 +238,6 @@ docker build -t my-winter-service:latest .
 docker run -p 8080:8080 my-winter-service:latest
 ```
 
-<Aside type="caution">
-  Inside a container the server must listen on all interfaces. Set `server.address: 0.0.0.0` in `application.yml`; with the default `127.0.0.1` the published port cannot be reached from your machine.
-</Aside>
+For a complete project with a Phar build and datasource configuration, see [suvera/winter-example-service](https://github.com/suvera/winter-example-service).
 
-<Aside type="tip">
-  Prefer to keep editing locally while the runtime lives in Docker? Install dependencies once, then mount your project into the base image instead of building:
-
-  ```bash
-  docker run --rm -v "$(pwd)":/app -w /app composer:2 composer install --ignore-platform-reqs
-  docker run --rm -it -v "$(pwd)":/app -w /app -p 8080:8080 suvera/winter-boot:latest php Application.php
-  ```
-</Aside>
-
-Once the container is serving traffic, continue with the [Quickstart](/winter-boot/quickstart) — the code is the same inside or outside Docker. For a complete project layout (Phar build, datasource configuration, and more), see [suvera/winter-example-service](https://github.com/suvera/winter-example-service).
-
-## Option B — Manual install
-
-<Steps>
-
-1. **Install PHP 8.5 or later**
-
-   Confirm your version, and make sure the PHP development tools (`phpize`, `php-config`) are installed — you need them to build the native extension:
-
-   ```bash
-   php -v
-   phpize --version
-   ```
-
-2. **Install the Composer packages**
-
-   Install the framework, plus only the libraries you use:
-
-   ```bash title="Framework only"
-   composer require suvera/winter-boot
-   ```
-
-   ```bash title="Adding libraries (install winter-boot alongside each one)"
-   composer require suvera/winter-boot suvera/winter-modules
-   composer require suvera/winter-boot suvera/winter-doctrine
-   composer require suvera/winter-boot suvera/winter-eureka
-   composer require suvera/winter-boot suvera/winter-memdb
-   ```
-
-   | Package | What it gives you |
-   | --- | --- |
-   | `suvera/winter-boot` | Framework core: DI, AOP, REST, PDBC, transactions, migrations, async, scheduling, actuator, telemetry — always install this |
-   | `suvera/winter-modules` | Integration modules: Kafka, SQS, S3, OpenSearch, Redis, Memcache, DTCE |
-   | `suvera/winter-doctrine` | Doctrine ORM and DBAL plus multi-tenant datasources |
-   | `suvera/winter-eureka` | Service discovery via Consul or Netflix Eureka |
-   | `suvera/winter-memdb` | Embedded in-memory servers (Redis, Ignite, Memcached, Hazelcast) managed by the app (*experimental*) |
-
-   <Aside type="note">
-     The library packages do not declare `suvera/winter-boot` as a dependency, so always require it explicitly. Also note that `suvera/winter-modules` requires the `redis`, `swoole`, and `pcntl` extensions to be present for `composer require` to succeed, even if you only use one of its modules.
-   </Aside>
-
-3. **Install the required PHP extensions**
-
-   Two extensions are required. Everything else is optional — see the table below.
-
-   - **`swoole`** — the built-in HTTP server (`WinterWebSwooleApplication`), `#[Async]`, `#[Scheduled]`, daemon threads, and several libraries.
-
-     ```bash
-     pecl install swoole
-     ```
-
-   - **`winter_boot`** — the framework's native extension, required since Winter Boot 2.1.0; the application refuses to start without it. See [Native Extension](/winter-boot/advanced/native-extension/) for what it provides.
-
-     Build it from the `php-ext/` directory that ships inside the Composer package you installed in the previous step:
-
-     ```bash
-     cd vendor/suvera/winter-boot/php-ext/
-     phpize
-     ./configure --enable-winter_boot
-     make
-     sudo make install
-     ```
-
-   Enable both extensions in your `php.ini`:
-
-   ```ini title="php.ini"
-   extension=swoole.so
-   extension=winter_boot.so
-   ```
-
-   **Optional extensions — install only for the integrations you use.** Extensions you never use only add build time and attack surface.
-
-   | You need | Extension | Install |
-   | --- | --- | --- |
-   | Redis module, DTCE with Redis backend | `redis` (phpredis) | `pecl install redis` |
-   | Kafka module, DTCE with Kafka backend | `rdkafka` (needs the `librdkafka-dev` system library) | `pecl install rdkafka` |
-   | Memcache module, Memdb Hazelcast client | `memcached` or `memcache` | `pecl install memcached` |
-   | OpenTelemetry tracing | `opentelemetry` | `pecl install opentelemetry` |
-   | A relational database | one of `pdo_sqlite`, `pdo_mysql`, `pdo_pgsql`, `pdo_sqlsrv`, `pdo_oci` | via your OS PHP packages |
-   | Image processing (how-to guide) | `imagick` | `pecl install imagick` |
-
-   <Aside type="note">
-     What each extension is needed for — and what happens when it is missing — is covered in [Extension Limits](/winter-boot/ops/extension-limits/).
-   </Aside>
-
-4. **Verify the setup**
-
-   ```bash
-   php -v
-   php --ri swoole
-   php --ri winter_boot
-   ```
-
-   All three commands should succeed without errors before you move on.
-
-</Steps>
-
-## What's next?
-
-<LinkCard title="Quickstart" href="/winter-boot/quickstart" description="Write your first service and REST controller and have a running HTTP server in minutes." />
+</details>

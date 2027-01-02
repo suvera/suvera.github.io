@@ -1,0 +1,335 @@
+---
+title: "Winter SCIM: SCIM 2.0 Server Library"
+sidebar:
+  label: "SCIM"
+description: "Let Okta, Entra ID and other identity providers create, update and remove your app's users automatically with a SCIM 2.0 server in Winter Boot."
+---
+
+import { Aside, LinkCard, Steps, TabItem, Tabs } from '@astrojs/starlight/components';
+
+Somebody joins a company on Monday and needs an account in your app. Somebody leaves on Friday and must lose it. With **SCIM**, nobody does this by hand: the company's identity provider, such as Okta or Entra ID, calls your app and keeps the accounts in step.
+
+Winter SCIM is the server side of that conversation (RFC 7643 and RFC 7644). It handles the protocol: filters, PATCH, schemas, validation, paging and error bodies. You write two things: where users are stored, and a thin controller.
+
+<Aside type="note">
+  SCIM manages accounts. It does not sign anybody in. For single sign-on, see [SAML](/winter-boot/modules/saml/); to check JWTs on your API, see [Security](/winter-boot/modules/security/).
+</Aside>
+
+## Setup
+
+Install `suvera/winter-modules` as described in [Installation](/winter-boot/installation/). Winter SCIM is a library, not a module you switch on: there is nothing to add under `modules:`.
+
+## A working SCIM server
+
+This example keeps users in a PostgreSQL or MySQL table.
+
+<Steps>
+
+1. **Create the table**
+
+   ```sql title="migrations/defaultdb/010-create-scim-users.sql"
+   CREATE TABLE scim_users (
+       id        VARCHAR(32)  NOT NULL PRIMARY KEY,
+       user_name VARCHAR(255) NOT NULL UNIQUE,
+       data      TEXT         NOT NULL
+   );
+   ```
+
+2. **Choose a token**
+
+   The identity provider sends this token with every call. Make a long random one, for example with `openssl rand -hex 32`, and pass it in as an environment variable:
+
+   ```yaml title="config/application.yml"
+   propertySources:
+       -   name: env
+           provider: dev\winterframework\io\EnvPropertySource
+
+   scim:
+       baseUrl: "$env.SCIM_BASE_URL || 'http://127.0.0.1:8080/scim/v2'"
+       token: "$env.SCIM_TOKEN"
+   ```
+
+   If a variable is missing, the app refuses to start. In a project from [Create a Project](/winter-boot/create-project/), set it on both the `app` and the `migrate` service in `compose.yaml`, because both read this file.
+
+3. **Add the two classes**
+
+   <Tabs>
+     <TabItem label="Users">
+       Where users are stored. Users go in and out as plain SCIM arrays, already validated.
+
+       ```php title="src/scim/ScimUserService.php"
+       <?php
+       declare(strict_types=1);
+
+       namespace acme\hello\scim;
+
+       use dev\winterframework\pdbc\PdbcTemplate;
+       use dev\winterframework\scim\filter\FilterMatcher;
+       use dev\winterframework\scim\protocol\ListQuery;
+       use dev\winterframework\scim\protocol\ScimErrorType;
+       use dev\winterframework\scim\protocol\ScimException;
+       use dev\winterframework\scim\schema\ResourceType;
+       use dev\winterframework\scim\server\ScimPage;
+       use dev\winterframework\scim\server\ScimResourceService;
+       use dev\winterframework\stereotype\Autowired;
+       use dev\winterframework\stereotype\Service;
+
+       #[Service]
+       class ScimUserService implements ScimResourceService {
+           #[Autowired]
+           private PdbcTemplate $pdbc;
+
+           public function resourceType(): ResourceType {
+               return ResourceType::user();
+           }
+
+           public function list(ListQuery $query): ScimPage {
+               $rows = $this->pdbc->queryForList('SELECT data FROM scim_users ORDER BY id');
+               $users = array_map(static fn(array $row): array => json_decode($row['data'], true), $rows);
+               if ($query->filter !== null) {
+                   $matcher = new FilterMatcher($this->resourceType());
+                   $users = array_values(array_filter($users, static fn(array $user): bool => $matcher->matches($query->filter, $user)));
+               }
+
+               return new ScimPage(array_slice($users, $query->offset(), $query->count), count($users));
+           }
+
+           public function get(string $id): ?array {
+               $rows = $this->pdbc->queryForList('SELECT data FROM scim_users WHERE id = :id', ['id' => $id]);
+
+               return $rows === [] ? null : json_decode($rows[0]['data'], true);
+           }
+
+           public function create(array $resource): array {
+               $user = ['id' => bin2hex(random_bytes(16))] + $this->clean($resource);
+               $user['meta'] = ['created' => $this->now(), 'lastModified' => $this->now()];
+               $this->refuseTakenName($user);
+               $this->pdbc->update('INSERT INTO scim_users (id, user_name, data) VALUES (:id, :name, :data)', $this->row($user));
+
+               return $user;
+           }
+
+           public function replace(string $id, array $resource): array {
+               $created = $this->get($id)['meta']['created'] ?? $this->now();
+               $user = ['id' => $id] + $this->clean($resource);
+               $user['meta'] = ['created' => $created, 'lastModified' => $this->now()];
+               $this->refuseTakenName($user);
+               $this->pdbc->update('UPDATE scim_users SET user_name = :name, data = :data WHERE id = :id', $this->row($user));
+
+               return $user;
+           }
+
+           public function delete(string $id): void {
+               $this->pdbc->update('DELETE FROM scim_users WHERE id = :id', ['id' => $id]);
+           }
+
+           private function refuseTakenName(array $user): void {
+               $rows = $this->pdbc->queryForList('SELECT id FROM scim_users WHERE user_name = :name AND id <> :id',
+                   ['name' => strtolower($user['userName']), 'id' => $user['id']]);
+               if ($rows !== []) {
+                   throw new ScimException(409, ScimErrorType::UNIQUENESS, 'userName is taken');
+               }
+           }
+
+           /** Never store the password a client may send. */
+           private function clean(array $resource): array {
+               unset($resource['password'], $resource['schemas'], $resource['id'], $resource['meta']);
+
+               return $resource;
+           }
+
+           private function row(array $user): array {
+               return ['id' => $user['id'], 'name' => strtolower($user['userName']), 'data' => json_encode($user, JSON_THROW_ON_ERROR)];
+           }
+
+           private function now(): string {
+               return gmdate('Y-m-d\TH:i:s\Z');
+           }
+       }
+       ```
+     </TabItem>
+     <TabItem label="Controller">
+       The endpoints. `preHandle()` checks the token before any of them runs.
+
+       ```php title="src/scim/ScimController.php"
+       <?php
+       declare(strict_types=1);
+
+       namespace acme\hello\scim;
+
+       use dev\winterframework\core\web\ControllerInterceptor;
+       use dev\winterframework\scim\protocol\ScimException;
+       use dev\winterframework\scim\server\ScimEndpoint;
+       use dev\winterframework\stereotype\Autowired;
+       use dev\winterframework\stereotype\RestController;
+       use dev\winterframework\stereotype\Value;
+       use dev\winterframework\stereotype\web\DeleteMapping;
+       use dev\winterframework\stereotype\web\GetMapping;
+       use dev\winterframework\stereotype\web\PatchMapping;
+       use dev\winterframework\stereotype\web\PathVariable;
+       use dev\winterframework\stereotype\web\PostMapping;
+       use dev\winterframework\stereotype\web\PutMapping;
+       use dev\winterframework\stereotype\web\RequestMapping;
+       use dev\winterframework\web\http\HttpRequest;
+       use dev\winterframework\web\http\ResponseEntity;
+       use ReflectionMethod;
+
+       #[RestController]
+       #[RequestMapping(path: '/scim/v2')]
+       class ScimController implements ControllerInterceptor {
+           #[Autowired]
+           private ScimUserService $users;
+
+           #[Value('${scim.baseUrl}')]
+           private string $baseUrl;
+
+           #[Value('${scim.token}')]
+           private string $token;
+
+           public function preHandle(HttpRequest $request, ResponseEntity $response, ReflectionMethod $handler): bool {
+               $sent = $request->getFirstHeader('Authorization') ?? '';
+               if ($this->token !== '' && hash_equals('Bearer ' . $this->token, $sent)) {
+                   return true;
+               }
+               $response->merge(ScimEndpoint::error(new ScimException(401, null, 'Unauthorized')));
+
+               return false;
+           }
+
+           public function postHandle(HttpRequest $request, ResponseEntity $response, ReflectionMethod $handler): void {
+           }
+
+           #[GetMapping(path: '/ServiceProviderConfig')]
+           public function config(): ResponseEntity {
+               return $this->scim()->serviceProviderConfig();
+           }
+
+           #[GetMapping(path: '/ResourceTypes')]
+           public function resourceTypes(): ResponseEntity {
+               return $this->scim()->resourceTypes();
+           }
+
+           #[GetMapping(path: '/Schemas')]
+           public function schemas(): ResponseEntity {
+               return $this->scim()->schemas();
+           }
+
+           #[GetMapping(path: '/Users')]
+           public function list(HttpRequest $request): ResponseEntity {
+               return $this->scim()->list('User', $request);
+           }
+
+           #[PostMapping(path: '/Users')]
+           public function create(HttpRequest $request): ResponseEntity {
+               return $this->scim()->create('User', $request);
+           }
+
+           #[PostMapping(path: '/Users/.search')]
+           public function search(HttpRequest $request): ResponseEntity {
+               return $this->scim()->search('User', $request);
+           }
+
+           #[GetMapping(path: '/Users/{id}')]
+           public function get(HttpRequest $request, #[PathVariable] string $id): ResponseEntity {
+               return $this->scim()->get('User', $id, $request);
+           }
+
+           #[PutMapping(path: '/Users/{id}')]
+           public function replace(HttpRequest $request, #[PathVariable] string $id): ResponseEntity {
+               return $this->scim()->replace('User', $id, $request);
+           }
+
+           #[PatchMapping(path: '/Users/{id}')]
+           public function patch(HttpRequest $request, #[PathVariable] string $id): ResponseEntity {
+               return $this->scim()->patch('User', $id, $request);
+           }
+
+           #[DeleteMapping(path: '/Users/{id}')]
+           public function delete(#[PathVariable] string $id): ResponseEntity {
+               return $this->scim()->delete('User', $id);
+           }
+
+           private function scim(): ScimEndpoint {
+               return new ScimEndpoint($this->baseUrl, [$this->users], maxResults: 200);
+           }
+       }
+       ```
+     </TabItem>
+   </Tabs>
+
+4. **Try it**
+
+   Create a user, find it, then switch it off the way an identity provider does when somebody leaves:
+
+   ```bash
+   SCIM=http://127.0.0.1:8080/scim/v2
+   AUTH="Authorization: Bearer $SCIM_TOKEN"
+
+   curl -X POST "$SCIM/Users" -H "$AUTH" -H 'Content-Type: application/scim+json' \
+     -d '{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],"userName":"alice@example.com","active":true}'
+
+   curl -G "$SCIM/Users" -H "$AUTH" --data-urlencode 'filter=userName eq "alice@example.com"'
+
+   # Use the id from the answers above
+   curl -X PATCH "$SCIM/Users/USER_ID" -H "$AUTH" -H 'Content-Type: application/scim+json' \
+     -d '{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","path":"active","value":false}]}'
+   ```
+
+</Steps>
+
+<Aside type="caution">
+  Whoever holds the token can create and remove accounts. Serve SCIM over HTTPS only, keep the token out of your repository, and make sure a user with `active: false` can no longer sign in to your app. The library stores the change; your login code has to respect it.
+</Aside>
+
+## Many users
+
+`list()` above reads every user and filters in PHP. That is fine for a few thousand users. With more, let the database filter. If you use [Doctrine](/winter-boot/modules/doctrine/), `DqlFilterConverter` turns a SCIM filter into a DQL condition:
+
+```php
+use dev\winterframework\scim\filter\DqlFilterConverter;
+use dev\winterframework\scim\schema\ResourceType;
+
+$where = new DqlFilterConverter(ResourceType::user(), [
+    'username' => 'u.email',
+    'externalid' => 'u.externalId',
+    'active' => 'u.active',
+    'meta.lastmodified' => 'u.updatedAt',
+])->convert($query->filter);
+
+$qb->andWhere($where->dql);
+foreach ($where->parameters as $name => $value) {
+    $qb->setParameter($name, $value);
+}
+```
+
+Keys are lower-case SCIM attribute names. A filter on an attribute that is not in the map is refused with `400 invalidFilter`. Columns of attributes that ignore case, such as `userName`, need a case-insensitive collation.
+
+## Groups
+
+Write a second service whose `resourceType()` returns `ResourceType::group()`, and pass both to the endpoint:
+
+```php
+new ScimEndpoint($this->baseUrl, [$this->users, $this->groups], maxResults: 200);
+```
+
+Then repeat the `/Users` routes as `/Groups`, with `'Group'` in place of `'User'`.
+
+<Aside type="note">
+  Do not shorten the routes to `/{type}`. Winter Boot refuses to start when a variable path competes with fixed ones such as `/Schemas`.
+</Aside>
+
+## What is supported
+
+| Feature | Support |
+| --- | --- |
+| Create, read, replace, PATCH, delete | Yes |
+| Filters | Yes, including `emails[type eq "work"].value eq "x"` |
+| Paging, `attributes`, `excludedAttributes`, `POST /.search` | Yes |
+| Discovery: `/ServiceProviderConfig`, `/ResourceTypes`, `/Schemas` | Yes |
+| Entra ID habits: `"Replace"` with a capital, `"True"` as a string | Yes |
+| `/Bulk`, sorting, ETags, password change | No, and `/ServiceProviderConfig` says so |
+| `/Me` | No, it answers `501` |
+
+Read-only attributes that clients send back are dropped, and unknown attributes are ignored. Missing required attributes and changes to immutable ones are refused.
+
+<LinkCard title="SAML" href="/winter-boot/modules/saml/" description="SCIM creates the accounts. SAML lets the same people sign in with their company login." />
