@@ -70,7 +70,7 @@
     </url>
     <url>
         <loc>https://suvera.github.io/winter-boot/core/module-system/</loc>
-        <lastmod>2027-01-02T07:38:33+00:00</lastmod>
+        <lastmod>2027-01-02T07:40:03+00:00</lastmod>
     </url>
     <url>
         <loc>https://suvera.github.io/winter-boot/core/request-sessions/</loc>
@@ -78,7 +78,7 @@
     </url>
     <url>
         <loc>https://suvera.github.io/winter-boot/create-project/</loc>
-        <lastmod>2027-01-02T07:38:33+00:00</lastmod>
+        <lastmod>2027-01-02T07:45:33+00:00</lastmod>
     </url>
     <url>
         <loc>https://suvera.github.io/winter-boot/data/database/</loc>
@@ -182,19 +182,19 @@
     </url>
     <url>
         <loc>https://suvera.github.io/winter-boot/installation/</loc>
-        <lastmod>2027-01-02T07:37:05+00:00</lastmod>
+        <lastmod>2027-01-02T07:45:05+00:00</lastmod>
     </url>
     <url>
         <loc>https://suvera.github.io/winter-boot/introduction/</loc>
-        <lastmod>2027-01-02T07:37:05+00:00</lastmod>
+        <lastmod>2027-01-02T07:40:03+00:00</lastmod>
     </url>
     <url>
         <loc>https://suvera.github.io/winter-boot/modules/data-memcache/</loc>
-        <lastmod>2027-01-02T07:37:05+00:00</lastmod>
+        <lastmod>2027-01-02T07:40:03+00:00</lastmod>
     </url>
     <url>
         <loc>https://suvera.github.io/winter-boot/modules/data-redis/</loc>
-        <lastmod>2027-01-02T07:37:05+00:00</lastmod>
+        <lastmod>2027-01-02T07:40:03+00:00</lastmod>
     </url>
     <url>
         <loc>https://suvera.github.io/winter-boot/modules/doctrine/</loc>
@@ -218,7 +218,7 @@
     </url>
     <url>
         <loc>https://suvera.github.io/winter-boot/modules/overview/</loc>
-        <lastmod>2027-01-02T07:38:33+00:00</lastmod>
+        <lastmod>2027-01-02T07:40:03+00:00</lastmod>
     </url>
     <url>
         <loc>https://suvera.github.io/winter-boot/modules/s3/</loc>
@@ -226,11 +226,11 @@
     </url>
     <url>
         <loc>https://suvera.github.io/winter-boot/modules/saml/</loc>
-        <lastmod>2027-01-02T07:22:55+00:00</lastmod>
+        <lastmod>2027-01-02T07:45:33+00:00</lastmod>
     </url>
     <url>
         <loc>https://suvera.github.io/winter-boot/modules/scim/</loc>
-        <lastmod>2027-01-02T07:38:33+00:00</lastmod>
+        <lastmod>2027-01-02T07:40:03+00:00</lastmod>
     </url>
     <url>
         <loc>https://suvera.github.io/winter-boot/modules/security/</loc>
@@ -246,7 +246,7 @@
     </url>
     <url>
         <loc>https://suvera.github.io/winter-boot/ops/caching/</loc>
-        <lastmod>2027-01-02T07:37:05+00:00</lastmod>
+        <lastmod>2027-01-02T07:40:03+00:00</lastmod>
     </url>
     <url>
         <loc>https://suvera.github.io/winter-boot/ops/circuit-breaker/</loc>
@@ -286,7 +286,7 @@
     </url>
     <url>
         <loc>https://suvera.github.io/winter-boot/reference/application-yml/</loc>
-        <lastmod>2027-01-02T07:38:33+00:00</lastmod>
+        <lastmod>2027-01-02T07:53:48+00:00</lastmod>
     </url>
     <url>
         <loc>https://suvera.github.io/winter-boot/reference/attributes/</loc>

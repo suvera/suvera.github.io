@@ -38,7 +38,7 @@ Every key under `server.swoole` is passed to Swoole's server settings as is, exc
 | absent (default) | Swoole's default `0`: no runtime hooks. PDO, sockets, `sleep()` and cURL block the whole worker, so each worker serves one request at a time. |
 | `SWOOLE_HOOK_ALL` (or `all`) | Every blocking call yields to other coroutines, so a worker serves requests concurrently. Needed for the coroutine connection pool to matter. |
 | `[SWOOLE_HOOK_PDO_PGSQL, SWOOLE_HOOK_TCP]` | Only the listed hooks (OR'ed). |
-| `[SWOOLE_HOOK_ALL, -SWOOLE_HOOK_CURL]` | All hooks except cURL (a `-NAME` entry removes that flag). |
+| `[SWOOLE_HOOK_ALL, -SWOOLE_HOOK_CURL]` | All hooks except Swoole's older, emulated cURL hook (a `-NAME` entry removes that flag). The `-hookall` images use the native cURL hook instead, so cURL still yields there. To make cURL block on those images, also add `-SWOOLE_HOOK_NATIVE_CURL`. |
 | `65536` | A raw number, as before. |
 
 An unknown name stops the application at startup.

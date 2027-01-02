@@ -84,11 +84,12 @@ After you change the code, run `docker compose up --build` again.
 | OpenSearch | Endpoints that add and find articles, and an OpenSearch server | [OpenSearch](/winter-boot/modules/opensearch/) |
 | Service discovery | Endpoints that register your service and find others by name, and a Consul server | [Eureka and Consul](/winter-boot/modules/eureka/) |
 | SCIM user sync | User endpoints at `/scim/v2` for Okta, Entra ID and others, protected by a token. Needs a database. | [SCIM](/winter-boot/modules/scim/) |
+| SAML single sign-on | Sign-in at `/saml/login` and sessions in Redis. You connect your own identity provider; the README says how. | [SAML](/winter-boot/modules/saml/) |
 | Background tasks (DTCE) | A word-count task that runs in separate worker processes | [DTCE](/winter-boot/modules/dtce/) |
 
 Winter Boot ignores attributes such as `#[Cacheable]`, `#[Scheduled]` and `#[Transactional]` until `Application.php` has the matching `#[Enable...]` line. The project adds the right ones for what you pick.
 
-The last nine come from the optional libraries [winter-modules](https://github.com/suvera/winter-modules) and [winter-doctrine](https://github.com/suvera/winter-doctrine). Each server runs in Docker, so a project with many of them needs more memory and a longer first start.
+The last ten come from the optional libraries [winter-modules](https://github.com/suvera/winter-modules) and [winter-doctrine](https://github.com/suvera/winter-doctrine). Each server runs in Docker, so a project with many of them needs more memory and a longer first start.
 
 <Aside type="caution">
   The project is a starting point for local development. Its endpoints have no login and its database password is a placeholder. Before you put it online, set real secrets and add [Winter Security](/winter-boot/modules/security/).

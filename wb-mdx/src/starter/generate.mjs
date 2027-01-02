@@ -21,6 +21,7 @@ export const FEATURES = [
     { id: 'opensearch', library: true, label: 'OpenSearch', hint: 'Adds articles and finds them by their text.' },
     { id: 'eureka', library: true, label: 'Service discovery', hint: 'Registers your service in Consul and finds others by name.' },
     { id: 'scim', library: true, needsDatabase: true, label: 'SCIM user sync', hint: 'Lets Okta, Entra ID and others manage your users. Needs a database.' },
+    { id: 'saml', library: true, label: 'SAML single sign-on', hint: 'People sign in with their company account. Adds Redis for the sessions.' },
     { id: 'dtce', library: true, label: 'Background tasks (DTCE)', hint: 'Hands slow work to separate worker processes.' },
 ];
 
@@ -247,9 +248,197 @@ class ScimController implements ControllerInterceptor {
 }
 `;
 
+// The same classes as on the docs page modules/saml.mdx.
+const SAML = {
+    SamlController: String.raw`<?php
+declare(strict_types=1);
+
+namespace NAMESPACE\saml;
+
+use dev\winterframework\data\redis\phpredis\PhpRedisTemplate;
+use dev\winterframework\saml\IdentityProviderSettings;
+use dev\winterframework\saml\SamlException;
+use dev\winterframework\saml\SamlServiceProvider;
+use dev\winterframework\saml\ServiceProviderSettings;
+use dev\winterframework\stereotype\Autowired;
+use dev\winterframework\stereotype\RestController;
+use dev\winterframework\stereotype\Value;
+use dev\winterframework\stereotype\web\GetMapping;
+use dev\winterframework\stereotype\web\PostMapping;
+use dev\winterframework\util\log\Wlf4p;
+use dev\winterframework\web\http\HttpRequest;
+use dev\winterframework\web\http\HttpStatus;
+use dev\winterframework\web\http\ResponseEntity;
+use dev\winterframework\web\session\SessionManager;
+use dev\winterframework\web\session\SessionOptions;
+use SessionHandlerInterface;
+
+#[RestController]
+class SamlController {
+    use Wlf4p;
+
+    #[Autowired]
+    private PhpRedisTemplate $redis;
+
+    #[Autowired]
+    private RedisReplayStore $replayStore;
+
+    #[Autowired]
+    private SessionManager $sessions;
+
+    #[Autowired]
+    private SessionHandlerInterface $sessionStore;
+
+    #[Value('${'$'}{saml.appUrl}')]
+    private string $appUrl;
+
+    #[Value('${'$'}{saml.idpEntityId}')]
+    private string $idpEntityId;
+
+    #[Value('${'$'}{saml.idpSsoUrl}')]
+    private string $idpSsoUrl;
+
+    #[Value('${'$'}{saml.idpCertificateFile}')]
+    private string $idpCertificateFile;
+
+    #[GetMapping(path: '/saml/login')]
+    public function login(): ResponseEntity {
+        $redirect = new SamlServiceProvider()->startLogin($this->app(), $this->idp());
+        // The person has ten minutes to sign in.
+        $this->redis->setEx('saml:request:' . $redirect->requestId, 600, '1');
+
+        return ResponseEntity::movedAway()->withHeader('Location', $redirect->url);
+    }
+
+    #[PostMapping(path: '/saml/acs')]
+    public function acs(HttpRequest $request): ResponseEntity {
+        $saml = new SamlServiceProvider();
+        $post = $request->getPostParams();
+        $requestId = $saml->inResponseTo($post);
+        // getDel: every request can be answered only once.
+        $known = $requestId !== null && $this->redis->getDel('saml:request:' . $requestId);
+
+        try {
+            $person = $saml->finishLogin($this->app(), $this->idp(), $post, $known ? $requestId : null, $this->replayStore);
+        } catch (SamlException $e) {
+            // The log gets the reason. The browser gets no details.
+            self::logWarning('SAML sign-in refused: ' . $e->getMessage());
+
+            return ResponseEntity::status(HttpStatus::$FORBIDDEN)->withJson(['error' => 'Sign-in failed']);
+        }
+
+        $options = new SessionOptions(name: 'SID', expirySecs: 3600, secure: str_starts_with($this->appUrl, 'https://'));
+        $session = $this->sessions->open($request, $this->sessionStore, $options);
+        $session->regenerateId();
+        $session->setUsername($person->nameId);
+
+        $response = ResponseEntity::movedAway()->withHeader('Location', '/api/me');
+        $this->sessions->commit($session, $response, $this->sessionStore, $options);
+
+        return $response;
+    }
+
+    #[GetMapping(path: '/saml/metadata')]
+    public function metadata(): ResponseEntity {
+        return ResponseEntity::ok(new SamlServiceProvider()->metadata($this->app()))
+            ->withContentType('application/samlmetadata+xml');
+    }
+
+    private function app(): ServiceProviderSettings {
+        return new ServiceProviderSettings($this->appUrl . '/saml/metadata', $this->appUrl . '/saml/acs');
+    }
+
+    private function idp(): IdentityProviderSettings {
+        return new IdentityProviderSettings($this->idpEntityId, $this->idpSsoUrl, [file_get_contents($this->idpCertificateFile)]);
+    }
+}
+`,
+    MeController: String.raw`<?php
+declare(strict_types=1);
+
+namespace NAMESPACE\saml;
+
+use dev\winterframework\stereotype\Autowired;
+use dev\winterframework\stereotype\RestController;
+use dev\winterframework\stereotype\web\GetMapping;
+use dev\winterframework\web\http\HttpRequest;
+use dev\winterframework\web\http\HttpStatus;
+use dev\winterframework\web\http\ResponseEntity;
+use dev\winterframework\web\session\SessionManager;
+use dev\winterframework\web\session\SessionOptions;
+use SessionHandlerInterface;
+
+#[RestController]
+class MeController {
+    #[Autowired]
+    private SessionManager $sessions;
+
+    #[Autowired]
+    private SessionHandlerInterface $sessionStore;
+
+    #[GetMapping(path: '/api/me')]
+    public function me(HttpRequest $request): ResponseEntity {
+        $session = $this->sessions->open($request, $this->sessionStore, new SessionOptions(name: 'SID'));
+        if ($session->getUsername() === '') {
+            return ResponseEntity::status(HttpStatus::$UNAUTHORIZED)->withJson(['error' => 'Open /saml/login first']);
+        }
+
+        return ResponseEntity::ok(['username' => $session->getUsername()]);
+    }
+}
+`,
+    RedisReplayStore: String.raw`<?php
+declare(strict_types=1);
+
+namespace NAMESPACE\saml;
+
+use dev\winterframework\data\redis\phpredis\PhpRedisTemplate;
+use dev\winterframework\saml\SamlReplayStore;
+use dev\winterframework\stereotype\Autowired;
+use dev\winterframework\stereotype\Component;
+
+#[Component]
+class RedisReplayStore implements SamlReplayStore {
+    #[Autowired]
+    private PhpRedisTemplate $redis;
+
+    public function claim(string $assertionId, int $expiresAt): bool {
+        $seconds = max(1, $expiresAt - time());
+
+        // nx: only the first caller gets true.
+        return (bool)$this->redis->set('saml:used:' . hash('sha256', $assertionId), '1', ['nx', 'ex' => $seconds]);
+    }
+}
+`,
+    SessionConfig: String.raw`<?php
+declare(strict_types=1);
+
+namespace NAMESPACE\saml;
+
+use dev\winterframework\data\redis\phpredis\PhpRedisTemplate;
+use dev\winterframework\data\redis\session\RedisSessionStore;
+use dev\winterframework\stereotype\Autowired;
+use dev\winterframework\stereotype\Bean;
+use dev\winterframework\stereotype\Configuration;
+use SessionHandlerInterface;
+
+#[Configuration]
+class SessionConfig {
+    #[Autowired]
+    private PhpRedisTemplate $redis;
+
+    #[Bean]
+    public function sessionStore(): SessionHandlerInterface {
+        return new RedisSessionStore($this->redis, keyPrefix: 'hello:session:', ttlSecs: 3600);
+    }
+}
+`,
+};
+
 /** Returns { 'path/in/project': 'content' }. */
 export function generate(o) {
-    const has = (f) => o.features.includes(f) && (o.database !== 'none' || !FEATURES.find((x) => x.id === f).needsDatabase);
+    // SAML keeps its sessions and pending logins in Redis.
+    const has = (f) => (o.features.includes(f) || (f === 'redis' && o.features.includes('saml'))) && (o.database !== 'none' || !FEATURES.find((x) => x.id === f).needsDatabase);
     const ns = o.namespace;
     const nsq = ns.replaceAll('\\', '\\\\'); // inside JSON and PHP single quotes
     const db = o.database !== 'none' ? o.database : null;
@@ -300,7 +489,7 @@ export function generate(o) {
 
     files['config/application.yml'] = lines(
         'server:', `    port: ${o.port}`, '    address: 0.0.0.0',
-        hooks && ['    swoole:', '        # Database and network calls let other requests run while they wait.', '        hook_flags: SWOOLE_HOOK_ALL'],
+        hooks && ['    swoole:', '        # Database and network calls let other requests run while they wait.', '        hook_flags: [SWOOLE_HOOK_ALL, -SWOOLE_HOOK_CURL]'],
         '', 'winter:', '    application:', `        name: ${o.name}`, `        id: ${o.name}`, '        version: 1.0.0',
         has('openapi') && ['    openapi:', '        enabled: true'],
         has('actuator') && ['    prometheus:', '        # Shares metrics between workers; needs the APCu extension (the Docker image has it).',
@@ -317,7 +506,9 @@ export function generate(o) {
             '        health:', '            enabled: true', '            path: "actuator/health"',
             '        prometheus:', '            enabled: true', '            path: "actuator/prometheus"'],
         has('scim') && ['', 'scim:', `    baseUrl: "$env.SCIM_BASE_URL || 'http://127.0.0.1:${o.port}/scim/v2'"`, '    token: "$env.SCIM_TOKEN"'],
-        FEATURES.some((f) => f.library && f.id !== 'scim' && has(f.id)) && ['', 'modules:', has('doctrine') && ['    -   module: dev\\winterframework\\doctrine\\DoctrineModule', '        enabled: true'], [['redis', 'data\\redis\\RedisModule'], ['kafka', 'kafka\\KafkaModule'], ['sqs', 'sqs\\SqsModule'],
+        has('saml') && ['', 'saml:', `    appUrl: "$env.APP_URL || 'http://127.0.0.1:${o.port}'"`, '    idpEntityId: "$env.SAML_IDP_ENTITY_ID"',
+            '    idpSsoUrl: "$env.SAML_IDP_SSO_URL"', '    idpCertificateFile: "$env.SAML_IDP_CERTIFICATE_FILE"'],
+        FEATURES.some((f) => f.library && f.id !== 'scim' && f.id !== 'saml' && has(f.id)) && ['', 'modules:', has('doctrine') && ['    -   module: dev\\winterframework\\doctrine\\DoctrineModule', '        enabled: true'], [['redis', 'data\\redis\\RedisModule'], ['kafka', 'kafka\\KafkaModule'], ['sqs', 'sqs\\SqsModule'],
             ['s3', 's3\\S3Module'], ['opensearch', 'opensearch\\OpenSearchModule'], ['eureka', 'eureka\\EurekaModule'], ['dtce', 'dtce\\DtceModule']].filter(([id]) => has(id))
             .map(([id, cls]) => [`    -   module: dev\\winterframework\\${cls}`, '        enabled: true', `        configFile: ${id}-config.yml`])]);
 
@@ -475,6 +666,12 @@ export function generate(o) {
         files['src/scim/ScimController.php'] = SCIM_CONTROLLER.replaceAll('NAMESPACE', () => ns);
     }
 
+    if (has('saml')) {
+        for (const [name, code] of Object.entries(SAML)) {
+            files[`src/saml/${name}.php`] = code.replaceAll('NAMESPACE', () => ns);
+        }
+    }
+
     if (has('dtce')) {
         files['config/dtce-config.yml'] = lines('# Disk storage and the shared queue work on one machine. For several machines use', '# the Redis, Kafka or database handlers.',
             'tasks:', '    -   name: wordCount', '        storage:', '            handler: dev\\winterframework\\dtce\\task\\storage\\TaskIOStorageDisk', '            path: /tmp',
@@ -539,7 +736,9 @@ export function generate(o) {
     const dbEnv = (pad) => db && [`${pad}DB_URL: "${pg ? 'pgsql:host=db;port=5432;dbname=app' : 'mysql:host=db;port=3306;dbname=app'}"`,
         `${pad}DB_USERNAME: app`, `${pad}DB_PASSWORD: local-dev-only`,
         ...(has('scim') ? [`${pad}SCIM_TOKEN: local-dev-only`] : [])];
-    const appEnv = [dbEnv('            ') || [],
+    const samlEnv = has('saml') ? ['            # Ask the administrator of your identity provider for these three.', '            SAML_IDP_ENTITY_ID: https://idp.example.com/metadata',
+        '            SAML_IDP_SSO_URL: https://idp.example.com/sso', '            SAML_IDP_CERTIFICATE_FILE: /app/config/idp.pem'] : [];
+    const appEnv = [dbEnv('            ') || [], samlEnv,
         has('redis') ? '            REDIS_HOST: redis' : [],
         has('kafka') ? '            KAFKA_SERVERS: kafka:9092' : [],
         has('sqs') ? '            SQS_ENDPOINT: http://sqs:9324' : [],
@@ -554,7 +753,7 @@ export function generate(o) {
         appEnv.length > 0 && ['        environment:', appEnv],
         needs.length > 0 && ['        depends_on:', needs.map(([name, state]) => [`            ${name}:`, `                condition: service_${state}`])],
         db && ['', '    migrate:', '        build: .', '        command: ["php", "bin/migrate.php", "--configDir", "/app/config", "--sqlPath", "/app/migrations"]',
-            '        environment:', dbEnv('            '), '        depends_on:', '            db:', '                condition: service_healthy', '', '    db:',
+            '        environment:', dbEnv('            '), samlEnv, '        depends_on:', '            db:', '                condition: service_healthy', '', '    db:',
             pg ? ['        image: postgres:17-alpine', '        environment:', '            POSTGRES_DB: app', '            POSTGRES_USER: app',
                 '            POSTGRES_PASSWORD: local-dev-only', '        healthcheck:', '            test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "app"]']
                 : ['        image: mysql:8.4', '        environment:', '            MYSQL_DATABASE: app', '            MYSQL_USER: app',
@@ -600,10 +799,17 @@ export function generate(o) {
             `curl -G ${url}/scim/v2/Users -H 'Authorization: Bearer local-dev-only' --data-urlencode 'filter=userName eq "alice@example.com"'`],
         has('dtce') && `curl -X POST "${url}/api/word-count?text=one+two+three"`, has('openapi') && `curl ${url}/openapi.json`,
         has('actuator') && `curl ${url}/actuator/health`, '```', '',
-        'Run `docker compose up --build` again after you change the code.', '', '## Before production', '',
+        'Run `docker compose up --build` again after you change the code.', '',
+        has('saml') && ['## Single sign-on', '', 'Connect your identity provider, such as Okta, Entra ID or Keycloak, before the first sign-in:', '',
+            `1. Give its administrator ${url}/saml/metadata, or type in the two addresses from it.`,
+            '2. Save its signing certificate as `config/idp.pem`.',
+            '3. Set `SAML_IDP_ENTITY_ID` and `SAML_IDP_SSO_URL` in `compose.yaml`, then run `docker compose up --build`.',
+            `4. Open ${url}/saml/login in your browser. After you sign in, \`/api/me\` shows who you are.`, ''],
+        '## Before production', '',
         '- Set real passwords through environment variables. The ones in `compose.yaml` are for local use only.',
         '- Commit `composer.lock`, so every build installs the same versions. Create it with:', '', '  ```bash',
         '  docker run --rm -v "$(pwd)":/app -w /app composer:2 composer update --no-install --ignore-platform-reqs', '  ```', '',
+        has('saml') && '- Set `APP_URL` to the public https:// address of your app. Identity providers sign their answers for that address.',
         has('scim') && '- Set a long random `SCIM_TOKEN`, for example from `openssl rand -hex 32`, and serve SCIM over HTTPS only.',
         '- The endpoints have no login. Add [Winter Security](https://suvera.github.io/winter-boot/modules/security/) before you expose them.');
     return files;

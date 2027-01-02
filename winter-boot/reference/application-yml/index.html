@@ -120,7 +120,7 @@ window.siteConsent = (function () {
 </tr>
 <tr>
 <td><code dir="auto">[SWOOLE_HOOK_ALL, -SWOOLE_HOOK_CURL]</code></td>
-<td>All hooks except cURL (a <code dir="auto">-NAME</code> entry removes that flag).</td>
+<td>All hooks except Swoole’s older, emulated cURL hook (a <code dir="auto">-NAME</code> entry removes that flag). The <code dir="auto">-hookall</code> images use the native cURL hook instead, so cURL still yields there. To make cURL block on those images, also add <code dir="auto">-SWOOLE_HOOK_NATIVE_CURL</code>.</td>
 </tr>
 <tr>
 <td><code dir="auto">65536</code></td>

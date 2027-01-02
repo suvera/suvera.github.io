@@ -44,6 +44,10 @@ The IdP's answer comes from another website, so the browser may leave out your s
 
 ## A working sign-in
 
+<Aside type="tip">
+  Starting a new app? Tick **SAML single sign-on** in [Create a Project](/winter-boot/create-project/). You get everything below and only have to connect your identity provider.
+</Aside>
+
 This example keeps the pending requests and the sessions in Redis, so switch on the [Redis module](/winter-boot/modules/data-redis/) first.
 
 <Steps>
@@ -66,7 +70,7 @@ This example keeps the pending requests and the sessions in Redis, so switch on 
 
    If a variable is missing, the app refuses to start. In a project from [Create a Project](/winter-boot/create-project/), set them on both the `app` and the `migrate` service in `compose.yaml`, because both read this file.
 
-2. **Add the three classes**
+2. **Add the four classes**
 
    <Tabs>
      <TabItem label="Controller">
@@ -155,7 +159,7 @@ This example keeps the pending requests and the sessions in Redis, so switch on 
                $session->regenerateId();
                $session->setUsername($person->nameId);
 
-               $response = ResponseEntity::movedAway()->withHeader('Location', '/');
+               $response = ResponseEntity::movedAway()->withHeader('Location', '/api/me');
                $this->sessions->commit($session, $response, $this->sessionStore, $options);
 
                return $response;
@@ -173,6 +177,45 @@ This example keeps the pending requests and the sessions in Redis, so switch on 
 
            private function idp(): IdentityProviderSettings {
                return new IdentityProviderSettings($this->idpEntityId, $this->idpSsoUrl, [file_get_contents($this->idpCertificateFile)]);
+           }
+       }
+       ```
+     </TabItem>
+     <TabItem label="Who is signed in">
+       Any other controller can ask the session who is calling.
+
+       ```php title="src/saml/MeController.php"
+       <?php
+       declare(strict_types=1);
+
+       namespace acme\hello\saml;
+
+       use dev\winterframework\stereotype\Autowired;
+       use dev\winterframework\stereotype\RestController;
+       use dev\winterframework\stereotype\web\GetMapping;
+       use dev\winterframework\web\http\HttpRequest;
+       use dev\winterframework\web\http\HttpStatus;
+       use dev\winterframework\web\http\ResponseEntity;
+       use dev\winterframework\web\session\SessionManager;
+       use dev\winterframework\web\session\SessionOptions;
+       use SessionHandlerInterface;
+
+       #[RestController]
+       class MeController {
+           #[Autowired]
+           private SessionManager $sessions;
+
+           #[Autowired]
+           private SessionHandlerInterface $sessionStore;
+
+           #[GetMapping(path: '/api/me')]
+           public function me(HttpRequest $request): ResponseEntity {
+               $session = $this->sessions->open($request, $this->sessionStore, new SessionOptions(name: 'SID'));
+               if ($session->getUsername() === '') {
+                   return ResponseEntity::status(HttpStatus::$UNAUTHORIZED)->withJson(['error' => 'Open /saml/login first']);
+               }
+
+               return ResponseEntity::ok(['username' => $session->getUsername()]);
            }
        }
        ```
@@ -246,7 +289,7 @@ This example keeps the pending requests and the sessions in Redis, so switch on 
 
 4. **Sign in**
 
-   Open `/saml/login` in a browser. After the IdP signs you in, you are back in your app with a session.
+   Open `/saml/login` in a browser. After the IdP signs you in, you land on `/api/me`, which shows who you are.
 
 </Steps>
 
